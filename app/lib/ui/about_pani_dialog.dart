@@ -3,33 +3,20 @@ import 'package:flutter/material.dart';
 Future<void> showAboutPaniDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
-    builder: (context) {
-      return Directionality(
-        textDirection: TextDirection.rtl,
-        child: Dialog(
-          backgroundColor: Colors.transparent,
+    useRootNavigator: true,
+    barrierDismissible: true,
+  builder: (ctx) => Directionality(
+      textDirection: TextDirection.rtl,
+      child: Dialog(
+        backgroundColor: const Color(0xFF191C32),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
           insetPadding: const EdgeInsets.symmetric(
             horizontal: 20,
             vertical: 24,
           ),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0x99FF7139),
-                  Color(0x888B5CF6),
-                ],
-              ),
-            ),
-            padding: const EdgeInsets.all(1.5),
-            child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFF191C32),
-                borderRadius: BorderRadius.circular(22.5),
-              ),
+       child: Padding(
               padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
               child: SingleChildScrollView(
                 child: Column(
@@ -67,7 +54,7 @@ Future<void> showAboutPaniDialog(BuildContext context) {
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () => Navigator.of(ctx).pop(),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFFFF7139),
                           foregroundColor: Colors.white,
@@ -91,7 +78,5 @@ Future<void> showAboutPaniDialog(BuildContext context) {
             ),
           ),
         ),
-      );
-    },
   );
 }
