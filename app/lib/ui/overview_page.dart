@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import '../app_info.dart';
 
 import '../app_settings.dart';
 import '../core/android_core.dart';
@@ -58,7 +60,218 @@ State<OverviewPage> createState() => _OverviewPageState();
 
 class _OverviewPageState extends State<OverviewPage> {
 bool _wasConnected = false;
+  String? _promptedUpdateVersion;
 
+  @override
+  void initState() {
+    super.initState();
+    Updates.available.addListener(_onAvailableUpdateChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onAvailableUpdateChanged());
+  }
+
+  @override
+  void dispose() {
+    Updates.available.removeListener(_onAvailableUpdateChanged);
+    super.dispose();
+  }
+
+  void _onAvailableUpdateChanged() {
+    if (!mounted) return;
+    final release = Updates.available.value;
+    if (release == null) return;
+    if (_promptedUpdateVersion == release.version) return;
+    _promptedUpdateVersion = release.version;
+    unawaited(_showSmartUpdateDialog(release));
+  }
+
+  bool _isMandatoryUpdate(String current, String latest) {
+    List<int> parse(String v) {
+      final clean = v.split('+').first.trim();
+      final parts = clean.split('.');
+      return [
+        parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 0) : 0,
+        parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
+        parts.length > 2 ? (int.tryParse(parts[2]) ?? 0) : 0,
+      ];
+    }
+
+    final c = parse(current);
+    final l = parse(latest);
+    if (l[0] != c[0]) return l[0] > c[0];
+    if (l[1] != c[1]) return l[1] > c[1];
+    return (l[2] - c[2]) >= 2;
+  }
+
+  Future<String?> _fetchReleaseNotes(String version) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final tag = version.startsWith('v') ? version : 'v$version';
+      final uri = Uri.https('api.github.com', '/repos/$githubRepo/releases/tags/$tag');
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 5));
+      req.headers.set(HttpHeaders.userAgentHeader, 'Pani-VPN');
+      req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+      final res = await req.close().timeout(const Duration(seconds: 5));
+      if (res.statusCode != 200) return null;
+      final raw = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 5));
+      final data = jsonDecode(raw);
+      if (data is Map<String, dynamic>) {
+        final body = (data['body'] as String?)?.trim();
+        if (body != null && body.isNotEmpty) return body;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _showSmartUpdateDialog(Release release) async {
+    final mandatory = _isMandatoryUpdate(appVersion, release.version);
+    final notes = await _fetchReleaseNotes(release.version).catchError((_) => null);
+    if (!mounted) return;
+    final bodyText = (notes != null && notes.isNotEmpty)
+        ? notes
+        : 'بهبودهای ظاهری، افزایش پایداری و رفع خطاها.';
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !mandatory,
+      builder: (dialogContext) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: PopScope(
+            canPop: !mandatory,
+            child: ListenableBuilder(
+              listenable: widget.core,
+              builder: (context, _) {
+                final update = widget.core.status?.update;
+                final mine = update != null && update.version == release.version;
+                final downloading = mine && update.downloading;
+                final installing = mine && update.installing;
+                final busy = downloading || installing;
+
+                return Dialog(
+                  backgroundColor: const Color(0xFF191C32),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'نسخه جدید Pani VPN آماده است',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'نسخه ${release.version}',
+                            style: const TextStyle(
+                              color: Color(0xFFB3B8D0),
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'تغییرات این نسخه',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            constraints: const BoxConstraints(maxHeight: 180),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF111324),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.08),
+                              ),
+                            ),
+                            child: SingleChildScrollView(
+                              child: Text(
+                                bodyText,
+                                style: const TextStyle(
+                                  color: Color(0xFFD5D9EC),
+                                  fontSize: 13,
+                                  height: 1.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (busy) ...[
+                            const SizedBox(height: 14),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: downloading ? update.progress : null,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              downloading
+                                  ? 'در حال دانلود نسخه ${release.version}...'
+                                  : 'در حال نصب نسخه ${release.version}...',
+                              style: const TextStyle(
+                                color: Color(0xFFB3B8D0),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              if (!mandatory) ...[
+                                TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => Navigator.of(dialogContext).pop(),
+                                  child: const Text('بعداً'),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              FilledButton(
+                                onPressed: busy
+                                    ? null
+                                    : () {
+                                        Updates.update(release);
+                                        if (!mandatory) {
+                                          Navigator.of(dialogContext).pop();
+                                        }
+                                      },
+                                child: Text(
+                                  mandatory
+                                      ? 'به‌روزرسانی و نصب مستقیم'
+                                      : 'به‌روزرسانی و نصب',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
   @override
   Widget build(BuildContext context) {
     final core = widget.core;
@@ -2100,7 +2313,7 @@ child: ClipOval(
 child: Transform.scale(
 scale: 1.52,
 child: Image.asset(
-'assets/logo.png',
+'assets/orb_face.png',
 width: disc,
 height: disc,
 fit: BoxFit.cover,
