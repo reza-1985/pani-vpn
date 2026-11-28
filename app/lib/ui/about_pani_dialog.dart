@@ -1,13 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 Future<void> showAboutPaniDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
-    useRootNavigator: true,
     barrierDismissible: true,
   builder: (ctx) => Directionality(
       textDirection: TextDirection.rtl,
-      child: Dialog(
+      child: AlertDialog(
         backgroundColor: const Color(0xFF191C32),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
@@ -16,7 +15,8 @@ Future<void> showAboutPaniDialog(BuildContext context) {
             horizontal: 20,
             vertical: 24,
           ),
-       child: Padding(
+       contentPadding: EdgeInsets.zero,
+        content: Padding(
               padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
               child: SingleChildScrollView(
                 child: Column(
