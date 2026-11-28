@@ -92,7 +92,7 @@ jobs:
           python3 -c "import PIL" 2>/dev/null || pip3 install --quiet pillow
           python3 scripts/make_orb_face.py
       - name: Build Android APK
-       run: |
+        run: |
           v="$(sed -n 's/^version:[[:space:]]*\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' app/pubspec.yaml)"
           mkdir -p app/android/app/libs
           flags="-s -w -X github.com/armanlife/arman-vpn-client/core/internal/version.Current=$v"
