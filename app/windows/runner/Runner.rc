@@ -89,11 +89,11 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "Arman" "\0"
+            VALUE "CompanyName", "Pani VPN" "\0"
             VALUE "FileDescription", "Pani VPN" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "arman-vpn" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 Arman" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Pani VPN" "\0"
             VALUE "OriginalFilename", "arman-vpn.exe" "\0"
             VALUE "ProductName", "Pani VPN" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
