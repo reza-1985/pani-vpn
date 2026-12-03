@@ -23,7 +23,10 @@
 - دور زدن محدودیت‌ها با TLS Fragmentation و پروکسی SOCKS5 داخلی
 - پشتیبانی از DNS رمزگذاری‌شده (DNS over HTTPS) برای حفظ حریم خصوصی
 - رابط کاربری ساده، سبک و بدون تبلیغات
-
+### سرور رله (Relay)
+در صورت مسدود بودن Mozilla یا دریافت خطای `HTTP 451: unavailable_in_region`، می‌توانید از سرور رله شخصی (Cloudflare Worker یا PHP) استفاده کنید.
+- مسیر تنظیم در برنامه: `Settings -> If Mozilla is blocked -> Relay server`
+- برای راهنمای راه‌اندازی، [مستندات سرور رله](docs/relay/README.md) را مطالعه کنید.
 </div>
 
 ---
