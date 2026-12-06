@@ -261,7 +261,7 @@ abstract final class Updates {
           : releaseFromJson(settings.updateDetails);
     }
     core.addListener(_onStatus);
-    _first = Timer(const Duration(minutes: 1), _due);
+    _first = Timer(const Duration(seconds: 5), _due);
     _timer = Timer.periodic(const Duration(hours: 1), (_) => _due());
   }
 
