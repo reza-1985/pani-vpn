@@ -781,14 +781,14 @@ const DataDirName = "user-data"
 // (inside the macOS bundle). A core started from either place uses the
 // app's data folder, so it sees the app's accounts and settings.
 const (
-	AppFolder      = "Arman VPN"
+	AppFolder      = "Pani VPN"
 	PortableMarker = "portable"
 	CoreFolder     = "core"
 )
 
 // appExecutables are the desktop app's executables: Windows, Linux, and
-// macOS (inside Arman VPN.app/Contents/MacOS).
-var appExecutables = []string{"arman-vpn.exe", "arman-vpn", "Arman VPN"}
+// macOS (inside Pani VPN.app/Contents/MacOS).
+var appExecutables = []string{"arman-vpn.exe", "arman-vpn", "Arman VPN", "Pani VPN"}
 
 // DefaultDataDir returns the data folder: DataDirName next to the running
 // executable (symlinks resolved, so a linked binary still uses its real
@@ -804,27 +804,31 @@ func DefaultDataDir() (string, error) {
 }
 
 // The app's data folder on macOS and Linux before 1.0.9, when the program
-// was called Firefox VPN: beside the new one, by its new name.
-var legacyDataFolders = map[string]string{AppFolder: "Firefox VPN Client", linuxDataFolder: "firefox-vpn-client"}
+// was called Firefox VPN, and on macOS in 1.0.29, when it still used the
+// old name: beside the new one, by its new name. Most recent first.
+var legacyDataFolders = map[string][]string{AppFolder: {"Arman VPN", "Firefox VPN Client"}, linuxDataFolder: {"firefox-vpn-client"}}
 
-// MoveLegacyDataDir moves the app's data folder of a version before 1.0.9
-// to dir, the app's data folder now, when the old one exists and the new
-// one does not yet (the app does the same: app/lib/core/core_api.dart).
+// MoveLegacyDataDir moves the app's data folder of an older version to
+// dir, the app's data folder now, when an old one exists and the new one
+// does not yet (the app does the same: app/lib/core/core_api.dart).
 // Other folders (Windows' and a portable copy's user-data beside the app)
 // keep their name.
 func MoveLegacyDataDir(dir string) {
-	old, ok := legacyDataFolders[filepath.Base(dir)]
+	olds, ok := legacyDataFolders[filepath.Base(dir)]
 	if !ok {
 		return
 	}
-	legacy := filepath.Join(filepath.Dir(dir), old)
-	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+	for _, old := range olds {
+		legacy := filepath.Join(filepath.Dir(dir), old)
+		if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		if info, err := os.Lstat(legacy); err != nil || !info.IsDir() {
+			continue
+		}
+		_ = os.Rename(legacy, dir)
 		return
 	}
-	if info, err := os.Lstat(legacy); err != nil || !info.IsDir() {
-		return
-	}
-	_ = os.Rename(legacy, dir)
 }
 
 // ProgramDir is the program's folder: the desktop app's when this core

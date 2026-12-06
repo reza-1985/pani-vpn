@@ -41,7 +41,7 @@ done
 
 # The app's LaunchAgent, as the app writes it for starting at sign-in
 # (app/macos/Runner/MainFlutterWindow.swift).
-label=com.arman.firefoxvpn
+label=com.panivpn.app
 agent="$HOME/Library/LaunchAgents/$label.plist"
 
 server_pid=""

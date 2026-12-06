@@ -78,7 +78,7 @@ String apkName(String abi) =>
 String windowsName({required bool installed}) =>
     installed ? 'Windows-Setup-x64.exe' : 'Windows-x64.zip';
 
-/// The file `Arman-VPN-<version>-[name]` in the release whose page is
+/// The file `Pani-VPN-<version>-[name]` in the release whose page is
 /// [releaseUrl] (".../releases/tag/v1.2.3"): its versioned name, so the
 /// downloaded file says which version it is.
 String releaseFileUrl(String releaseUrl, String name) {

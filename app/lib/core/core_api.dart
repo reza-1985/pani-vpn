@@ -69,7 +69,7 @@ abstract final class CoreLocator {
   static const _defaultPort = 10820;
 
   /// The folder name under the per-user data location (macOS).
-  static const appFolder = 'Arman VPN';
+  static const appFolder = 'Pani VPN';
 
   /// The file next to the app that makes it portable: its data stays in
   /// `user-data` beside it instead of the per-user location.
@@ -96,34 +96,39 @@ abstract final class CoreLocator {
   }
 
   /// The per-user data folders of the versions before 1.0.9, when the
-  /// program was called Firefox VPN, by the new folder's name: beside it.
+  /// program was called Firefox VPN, and of 1.0.29 on macOS, when it still
+  /// used the old name: beside the new one, by the new folder's name.
+  /// Most recent first.
   static const legacyFolders = {
-    appFolder: 'Firefox VPN Client',
-    linuxFolder: 'firefox-vpn-client',
+    appFolder: ['Arman VPN', 'Firefox VPN Client'],
+    linuxFolder: ['firefox-vpn-client'],
   };
 
   /// The folder name under the per-user data location (Linux).
   static const linuxFolder = 'arman-vpn';
 
-  /// Moves the data folder of a version before 1.0.9 to [dir] when only the
-  /// old one exists (the core does the same: MoveLegacyDataDir in
+  /// Moves the data folder of an older version to [dir] when only the old
+  /// one exists (the core does the same: MoveLegacyDataDir in
   /// core/internal/config).
   static void moveLegacyDataDir(String dir) {
     final sep = Platform.pathSeparator;
     final cut = dir.lastIndexOf(sep);
     if (cut < 0) return;
-    final old = legacyFolders[dir.substring(cut + 1)];
-    if (old == null) return;
-    final legacy = Directory('${dir.substring(0, cut)}$sep$old');
-    try {
-      if (FileSystemEntity.typeSync(dir, followLinks: false) !=
-              FileSystemEntityType.notFound ||
-          !legacy.existsSync()) {
+    final olds = legacyFolders[dir.substring(cut + 1)];
+    if (olds == null) return;
+    for (final old in olds) {
+      final legacy = Directory('${dir.substring(0, cut)}$sep$old');
+      try {
+        if (FileSystemEntity.typeSync(dir, followLinks: false) !=
+                FileSystemEntityType.notFound ||
+            !legacy.existsSync()) {
+          continue;
+        }
+        legacy.renameSync(dir);
         return;
+      } on FileSystemException {
+        // The old folder stays; the app starts with a new one.
       }
-      legacy.renameSync(dir);
-    } on FileSystemException {
-      // The old folder stays; the app starts with a new one.
     }
   }
 

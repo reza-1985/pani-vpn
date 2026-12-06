@@ -50,7 +50,7 @@ native side of the same channel.
 
 ## Desktop model (macOS)
 
-The same again: `Arman VPN.app` holds `arman-vpn-core` beside its
+The same again: `Pani VPN.app` holds `arman-vpn-core` beside its
 executable in `Contents/MacOS`, and `DesktopBridge` in
 `macos/Runner/MainFlutterWindow.swift` is the native side of the channel.
 
@@ -58,7 +58,7 @@ executable in `Contents/MacOS`, and `DesktopBridge` in
   is hidden the app has no Dock icon. Opening the app again (Finder, Dock,
   Spotlight) brings the window up.
 - Start at sign-in writes the LaunchAgent
-  `~/Library/LaunchAgents/com.arman.firefoxvpn.plist`.
+  `~/Library/LaunchAgents/com.panivpn.app.plist`.
 - No App Sandbox: the app starts its core and changes the proxy setting.
   It is signed ad hoc, not with an Apple Developer ID.
 - The core sets the web, secure web, and SOCKS proxies of every enabled

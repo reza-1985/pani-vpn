@@ -11,9 +11,9 @@ package update
 // can. The packages may stop carrying them once no version before 1.0.9 is
 // in use.
 
-// The app's name since 1.0.9, and the one before.
+// The app's name, and the one before 1.0.9.
 const (
-	appName    = "Arman VPN"
+	appName    = "Pani VPN"
 	oldAppName = "Firefox VPN"
 )
 

@@ -10,7 +10,7 @@ class AppLocalizationsAz extends AppLocalizations {
   AppLocalizationsAz([String locale = 'az']) : super(locale);
 
   @override
-  String get appTitle => 'Arman VPN';
+  String get appTitle => 'Pani VPN';
 
   @override
   String get navOverview => 'İcmal';
@@ -1611,7 +1611,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get tunBusy =>
-      'Arman VPN-in başqa nüsxəsi TUN rejimindən istifadə edir.';
+      'Pani VPN-in başqa nüsxəsi TUN rejimindən istifadə edir.';
 
   @override
   String get tunNoDriver =>
@@ -1638,11 +1638,11 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get tunInstallPrompt =>
-      'Arman VPN TUN rejimi üçün xidməti quraşdırmaq istəyir.';
+      'Pani VPN TUN rejimi üçün xidməti quraşdırmaq istəyir.';
 
   @override
   String get tunRemovePrompt =>
-      'Arman VPN TUN rejiminin xidmətini silmək istəyir.';
+      'Pani VPN TUN rejiminin xidmətini silmək istəyir.';
 
   @override
   String tunRemoveFailed(String error) {
