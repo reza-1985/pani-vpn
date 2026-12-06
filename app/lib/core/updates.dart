@@ -170,7 +170,7 @@ String? updateProxy(CoreStatus? status) {
   return CoreLocator.listenUri(proxy.listen).authority;
 }
 
-/// Looks for a newer release on GitHub daily: the app looks a minute
+/// Looks for a newer release on GitHub daily: the app looks 5 seconds
 /// after it starts, and then every hour, whether a day has passed since
 /// the last look that worked. What it finds is kept in the settings, so the
 /// home page shows it after a restart too; the computer also shows a
