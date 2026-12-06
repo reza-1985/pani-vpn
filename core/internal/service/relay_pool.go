@@ -41,6 +41,14 @@ type relayNode struct {
 // envelope reports whether this node needs the wrapped shape.
 func (n relayNode) envelope() bool { return n.kind == relayKindEnvelope }
 
+// validRelayHealthName reports whether a relay health answer's "relay" field
+// names a relay this build trusts. "pani-vpn" is the current name (the
+// scripts in docs/relay answer with it); "arman-vpn" stays accepted so
+// relays deployed before the rename and the shared pool keep working.
+func validRelayHealthName(name string) bool {
+	return name == "pani-vpn" || name == "arman-vpn"
+}
+
 // parseRelayNodes reads the manifest's relay section. An unreadable or
 // unknown entry is skipped rather than failing the rest, so a new kind can
 // be published before every client understands it. An absent node is a

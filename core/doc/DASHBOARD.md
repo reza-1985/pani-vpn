@@ -135,7 +135,7 @@ For worker relays, failure of both normal routes also tries the DNS-resolved con
 
 With `stream: true`, the response uses `application/x-ndjson`: progress records are `{type: "step", step: ...}` and the last record is `{type: "result", result: ...}`. Flutter and the web dashboard show these records in a scrollable, copyable dialog. Closing it cancels this request without stopping the core or its ordinary polling.
 
-Only the relay's local `?health=1` endpoint is requested. Success requires HTTP 200 and `{relay: "arman-vpn", version: 1, ready: true}`. A legacy HTML page is reported as an unrecognized health protocol, not accepted as proof of readiness. HTTP errors, wrong/missing secrets, hosting error codes, TLS failures, timeouts, and cancellation have distinct diagnostic codes. Response bodies, headers containing credentials, full query strings, and the secret itself are never copied into reports.
+Only the relay's local `?health=1` endpoint is requested. Success requires HTTP 200 and `{relay: "pani-vpn", version: 1, ready: true}` (`"arman-vpn"` is still accepted for relays deployed before the rename). A legacy HTML page is reported as an unrecognized health protocol, not accepted as proof of readiness. HTTP errors, wrong/missing secrets, hosting error codes, TLS failures, timeouts, and cancellation have distinct diagnostic codes. Response bodies, headers containing credentials, full query strings, and the secret itself are never copied into reports.
 
 ### Failure codes
 

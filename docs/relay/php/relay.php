@@ -119,6 +119,12 @@ $parts = parse_url($target);
 if (!$parts || ($parts['scheme'] ?? '') !== 'https' || empty($parts['host'])) {
     fail(400, 'url must be an https URL');
 }
+// Same limits as the Cloudflare Worker: no credentials, fragment, or
+// non-HTTPS port in the target.
+if (!empty($parts['user']) || !empty($parts['pass']) || !empty($parts['fragment']) ||
+    (isset($parts['port']) && $parts['port'] !== 443)) {
+    fail(400, 'target must not contain credentials, a fragment or a non-HTTPS port');
+}
 $host = strtolower($parts['host']);
 $allowed = false;
 foreach ($ALLOWED as $domain) {

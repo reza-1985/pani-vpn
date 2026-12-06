@@ -119,6 +119,7 @@ type relayPoolFixture struct {
 	mu             sync.Mutex
 	requests       []string
 	health         map[string]int
+	healthRelay    map[string]string
 	status         map[string]int
 	bareResponse   map[string]bool
 	weights        map[string]int
@@ -127,7 +128,7 @@ type relayPoolFixture struct {
 
 func newRelayPoolFixture(t *testing.T) *relayPoolFixture {
 	t.Helper()
-	f := &relayPoolFixture{t: t, enabled: true, health: map[string]int{}, status: map[string]int{}, bareResponse: map[string]bool{}, manifestStatus: 200}
+	f := &relayPoolFixture{t: t, enabled: true, health: map[string]int{}, healthRelay: map[string]string{}, status: map[string]int{}, bareResponse: map[string]bool{}, manifestStatus: 200}
 	// The pool is only for builds that can authorize a pooled request, so
 	// the fixture registers a profile that does. It also asserts that the
 	// client really sends the proof it was given.
@@ -161,8 +162,12 @@ func newRelayPoolFixture(t *testing.T) *relayPoolFixture {
 			if status == 0 {
 				status = 200
 			}
+			name := f.healthRelay[r.URL.Path]
+			if name == "" {
+				name = "arman-vpn"
+			}
 			w.WriteHeader(status)
-			json.NewEncoder(w).Encode(map[string]any{"relay": "arman-vpn", "version": 1, "ready": status == 200})
+			json.NewEncoder(w).Encode(map[string]any{"relay": name, "version": 1, "ready": status == 200})
 			return
 		}
 		if r.URL.Query().Get("url") != "https://vpn.mozilla.org/api/v1/fpn/token" {
@@ -274,6 +279,21 @@ func TestAutomaticRelayChecksHealthBeforeAuthenticationAndSkipsDeadWorker(t *tes
 	resp.Body.Close()
 	if len(f.requests) != 6 || f.requests[4] != "/good?health=1" {
 		t.Fatalf("healthy relay was not reused: %v", f.requests)
+	}
+}
+
+func TestAutomaticRelayAcceptsPaniVPNHealth(t *testing.T) {
+	f := newRelayPoolFixture(t)
+	f.urls = []string{f.relay("/good")}
+	f.healthRelay["/good"] = "pani-vpn"
+	resp := f.recover()
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || !strings.Contains(string(body), "fixture-response") {
+		t.Fatalf("body unreadable: %v", err)
+	}
+	if f.pool.active != f.nodeID(f.relay("/good")) {
+		t.Fatalf("pani-vpn relay was not selected: active=%s requests=%v", f.pool.active, f.requests)
 	}
 }
 

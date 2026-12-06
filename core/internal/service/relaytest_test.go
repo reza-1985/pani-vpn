@@ -57,6 +57,17 @@ func TestRelayHealthOnlyChecksTheWorkerAndStreamsProgress(t *testing.T) {
 	}
 }
 
+func TestRelayHealthAcceptsPaniVPN(t *testing.T) {
+	probe, address := relayHealthFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"relay":"pani-vpn","version":1,"ready":true}`)
+	})
+	result := probe.run(t.Context(), address, nil)
+	if !result.OK {
+		t.Fatalf("pani-vpn health answer was rejected: %+v", result)
+	}
+}
+
 func TestRelayHealthRejectsUntrustedCertificates(t *testing.T) {
 	probe, address := relayHealthFixture(t, func(w http.ResponseWriter, r *http.Request) { t.Error("untrusted TLS reached HTTP") })
 	probe.tls.RootCAs = nil

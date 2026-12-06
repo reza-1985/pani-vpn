@@ -195,7 +195,7 @@ func (a *automaticRelays) healthy(ctx context.Context, node relayNode, base http
 	}
 	valid := resp.StatusCode == http.StatusOK &&
 		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&report) == nil &&
-		report.Relay == "arman-vpn" && report.Ready
+		validRelayHealthName(report.Relay) && report.Ready
 	logx.Info("automatic relay health node=%s http=%d ready=%t", node.id, resp.StatusCode, valid)
 	return valid
 }
