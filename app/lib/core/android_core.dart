@@ -116,6 +116,16 @@ class AndroidCore {
   static Future<String> dataDir() async =>
       await _channel.invokeMethod<String>('dataDir') ?? '';
 
+  /// The app's cache directory, for downloads such as update APKs.
+  static Future<String> cacheDir() async =>
+      await _channel.invokeMethod<String>('cacheDir') ?? '';
+
+  /// Opens Android's installer for the APK at [path]; false when no
+  /// installer answered.
+  static Future<bool> installApk(String path) async =>
+      await _channel.invokeMethod<bool>('installApk', {'path': path}) ??
+      false;
+
   /// Only a new installation asks Android for country codes. It does not
   /// read persistent identifiers, change the language, or modify saved routing.
   static Future<void> prepareFirstRunRouting(

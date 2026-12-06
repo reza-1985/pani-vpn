@@ -28,11 +28,11 @@ void main() {
   test('a phone downloads the APK for its processor', () {
     expect(
       apkUrl(page, 'arm64-v8a'),
-      'https://github.com/o/r/releases/download/v1.2.3/Arman-VPN-1.2.3-Android-arm64-v8a.apk',
+      'https://github.com/o/r/releases/download/v1.2.3/Pani-VPN-Android-arm64-v8a.apk',
     );
     expect(
       apkUrl(page, 'armeabi-v7a'),
-      endsWith('/v1.2.3/Arman-VPN-1.2.3-Android-armeabi-v7a.apk'),
+      endsWith('/Pani-VPN-Android-armeabi-v7a.apk'),
     );
     expect(apkUrl(page, 'x86_64'), endsWith('-x86_64.apk'));
   });
@@ -40,22 +40,22 @@ void main() {
   test('another processor gets the universal APK', () {
     expect(
       apkUrl(page, 'x86'),
-      endsWith('/Arman-VPN-1.2.3-Android-universal.apk'),
+      endsWith('/Pani-VPN-Android-universal.apk'),
     );
     expect(
       apkUrl(page, ''),
-      endsWith('/Arman-VPN-1.2.3-Android-universal.apk'),
+      endsWith('/Pani-VPN-Android-universal.apk'),
     );
   });
 
   test('a computer downloads the file for its kind of copy', () {
     expect(
       releaseFileUrl(page, windowsName(installed: true)),
-      'https://github.com/o/r/releases/download/v1.2.3/Arman-VPN-1.2.3-Windows-Setup-x64.exe',
+      'https://github.com/o/r/releases/download/v1.2.3/Pani-VPN-Windows-Setup-x64.exe',
     );
     expect(
       releaseFileUrl(page, windowsName(installed: false)),
-      endsWith('/Arman-VPN-1.2.3-Windows-x64.zip'),
+      endsWith('/Pani-VPN-Windows-x64.zip'),
     );
     expect(linuxName('3.10.0 (stable) on "linux_arm64"'), 'Linux-arm64.tar.gz');
     expect(linuxName('3.10.0 (stable) on "linux_x64"'), 'Linux-amd64.tar.gz');
@@ -72,11 +72,11 @@ void main() {
       final url = await serve({
         'GET /updates.json': (200, updates),
         // GitHub sends a published release's file on to its storage.
-        'HEAD /releases/download/v1.0.6/Arman-VPN-1.0.6-Windows-x64.zip': (
+        'HEAD /releases/download/v1.0.6/Pani-VPN-Windows-x64.zip': (
           302,
           '',
         ),
-        'HEAD /releases/download/v1.0.4/Arman-VPN-1.0.4-Android-universal.apk':
+        'HEAD /releases/download/v1.0.4/Pani-VPN-Android-universal.apk':
             (302, ''),
       });
       final release = await checkForUpdate(
@@ -123,7 +123,7 @@ void main() {
         final mirrorRequests = <String>[];
         final primary = await serve({
           'GET /updates.json': response,
-          'HEAD /releases/download/v1.0.6/Arman-VPN-1.0.6-Windows-x64.zip': (
+          'HEAD /releases/download/v1.0.6/Pani-VPN-Windows-x64.zip': (
             302,
             '',
           ),
@@ -141,7 +141,7 @@ void main() {
         expect(release?.url, '$primary/releases/tag/v1.0.6');
         expect(primaryRequests, [
           'GET /updates.json',
-          'HEAD /releases/download/v1.0.6/Arman-VPN-1.0.6-Windows-x64.zip',
+          'HEAD /releases/download/v1.0.6/Pani-VPN-Windows-x64.zip',
         ]);
         expect(mirrorRequests, ['GET /updates.json']);
       }
@@ -264,6 +264,68 @@ void main() {
       expect(versionFor({'linux': 123}, 'linux'), isNull);
       expect(versionFor({'linux': '1.2.3'}, 'android'), isNull);
       expect(versionFor(['1.2.3'], 'linux'), isNull);
+    });
+  });
+
+  group('the Android APK download', () {
+    /// Serves [bytes] at /pani.apk ([status] for every other path), with
+    /// its size known unless [knownSize] is false.
+    Future<String> serveApk(
+      List<int> bytes, {
+      int status = HttpStatus.ok,
+      bool knownSize = true,
+    }) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) {
+        req.response.statusCode = status;
+        if (status == HttpStatus.ok) {
+          if (knownSize) req.response.contentLength = bytes.length;
+          req.response.add(bytes);
+        }
+        req.response.close();
+      });
+      return 'http://127.0.0.1:${server.port}/pani.apk';
+    }
+
+    Future<File> tempApk() async {
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      return File('${dir.path}/Pani-VPN-1.0.27.apk');
+    }
+
+    test('downloads the file and reports progress', () async {
+      final bytes = List<int>.generate(100000, (i) => i % 251);
+      final url = await serveApk(bytes);
+      final file = await tempApk();
+      final seen = <double?>[];
+      await downloadUpdateFile(url, file, onProgress: seen.add);
+      expect(await file.readAsBytes(), bytes);
+      expect(seen, isNotEmpty);
+      expect(seen.last, 1);
+      for (var i = 1; i < seen.length; i++) {
+        expect(seen[i]!, greaterThanOrEqualTo(seen[i - 1]!));
+      }
+    });
+
+    test('downloads without a known size too', () async {
+      final bytes = List<int>.generate(50000, (i) => i % 251);
+      final url = await serveApk(bytes, knownSize: false);
+      final file = await tempApk();
+      final seen = <double?>[];
+      await downloadUpdateFile(url, file, onProgress: seen.add);
+      expect(await file.readAsBytes(), bytes);
+      expect(seen, isEmpty);
+    });
+
+    test('a failed download throws and leaves no partial file', () async {
+      final url = await serveApk([], status: HttpStatus.notFound);
+      final file = await tempApk();
+      await expectLater(
+        downloadUpdateFile(url, file),
+        throwsA(isA<HttpException>()),
+      );
+      expect(await file.exists(), isFalse);
     });
   });
 }

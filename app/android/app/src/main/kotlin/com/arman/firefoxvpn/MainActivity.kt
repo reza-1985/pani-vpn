@@ -251,6 +251,38 @@ class MainActivity : FlutterActivity() {
                 }
                 // The phone's main processor type (arm64-v8a, armeabi-v7a, ...).
                 "abi" -> result.success(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
+                // The app's cache directory, for downloads such as update APKs.
+                "cacheDir" -> result.success(cacheDir.absolutePath)
+                // Opens Android's installer for the APK at [path]; false
+                // when no installer answered. Android 8 and later asks the
+                // user to allow this app to install unknown apps, once.
+                "installApk" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    try {
+                        val file = java.io.File(path)
+                        if (!file.exists()) {
+                            result.error("no_file", "the APK file does not exist", null)
+                            return@setMethodCallHandler
+                        }
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            this, "$packageName.fileprovider", file,
+                        )
+                        val install = Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        val handlers = packageManager.queryIntentActivities(install, 0)
+                        if (handlers.isEmpty()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        startActivity(install)
+                        result.success(true)
+                    } catch (e: ActivityNotFoundException) {
+                        result.success(false)
+                    } catch (e: Exception) {
+                        result.error("install_failed", e.message, null)
+                    }
+                }
                 "isTv" -> result.success(isTv(resources.configuration))
                 "routingCountries" -> inBackground(result) { routingCountries() }
                 "openUrl" -> {

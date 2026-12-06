@@ -90,6 +90,77 @@ String releaseFileUrl(String releaseUrl, String name) {
 String apkUrl(String releaseUrl, String abi) =>
     releaseFileUrl(releaseUrl, apkName(abi));
 
+/// An Android APK download in the app: how far it got (null while the size
+/// is unknown), and the downloaded file once ready.
+class AndroidDownload {
+  const AndroidDownload({required this.version, this.progress, this.file});
+
+  /// The release being downloaded, or already downloaded.
+  final String version;
+
+  /// 0..1 while downloading, null while the size is unknown.
+  final double? progress;
+
+  /// The downloaded APK's path, once the download finished.
+  final String? file;
+
+  bool get downloading => file == null;
+  bool get ready => file != null;
+}
+
+/// Downloads [url] into [file], reporting 0..1 progress (never while the
+/// size is unknown); throws when the download fails, leaving no partial
+/// file behind. [proxy] is the proxy authority to download through
+/// ("127.0.0.1:port"), or null to connect directly.
+Future<void> downloadUpdateFile(
+  String url,
+  File file, {
+  void Function(double? progress)? onProgress,
+  String? proxy,
+}) async {
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15)
+    ..findProxy = (_) => proxy == null ? 'DIRECT' : 'PROXY $proxy; DIRECT';
+  try {
+    final req = await client.getUrl(Uri.parse(url));
+    final res = await req.close();
+    if (res.statusCode != HttpStatus.ok) {
+      throw HttpException(
+        'download failed: HTTP ${res.statusCode}',
+        uri: Uri.parse(url),
+      );
+    }
+    final total = res.contentLength;
+    var received = 0;
+    var notified = -1.0;
+    final sink = file.openWrite();
+    try {
+      await for (final chunk in res) {
+        received += chunk.length;
+        sink.add(chunk);
+        if (onProgress != null && total > 0) {
+          final progress = received / total;
+          if (progress - notified >= 0.01 || progress >= 1) {
+            notified = progress;
+            onProgress(progress);
+          }
+        }
+      }
+    } finally {
+      await sink.close();
+    }
+  } catch (_) {
+    try {
+      if (await file.exists()) await file.delete();
+    } on Exception {
+      // A partial file is harmless; the next download overwrites it.
+    }
+    rethrow;
+  } finally {
+    client.close();
+  }
+}
+
 /// The local proxy for GitHub requests, on networks that block GitHub: the
 /// VPN's own while it runs without a proxy login; null otherwise.
 String? updateProxy(CoreStatus? status) {
@@ -129,6 +200,11 @@ abstract final class Updates {
   /// Why the app's last request to install failed, when the core could not
   /// say it in its status.
   static final failure = ValueNotifier<String?>(null);
+
+  /// The Android in-app APK download: its progress, and the file once
+  /// ready. The desktop cores download themselves; Android's core does not
+  /// update itself, so the app downloads the APK here instead.
+  static final androidDownload = ValueNotifier<AndroidDownload?>(null);
 
   /// The notice of what the last update did was closed.
   static final resultSeen = ValueNotifier<bool>(false);
@@ -204,6 +280,7 @@ abstract final class Updates {
     announcements.value = null;
     installingAtStart.value = false;
     failure.value = null;
+    androidDownload.value = null;
     resultSeen.value = false;
     quitApp = null;
     windowHidden = () => false;
@@ -214,8 +291,15 @@ abstract final class Updates {
   /// downloaded, and a version found downloads by itself.
   static void _onStatus() {
     final core = _core, settings = _settings;
-    final update = core?.status?.update;
-    if (core == null || settings == null || update == null) return;
+    if (core == null || settings == null) return;
+    // Android has no core update state (its core does not update itself);
+    // the app downloads the APK itself, in the background too.
+    if (Platform.isAndroid) {
+      _downloadInBackground();
+      return;
+    }
+    final update = core.status?.update;
+    if (update == null) return;
     if (!_started) {
       _started = true;
       // Not right after an update that failed (the old version started
@@ -255,13 +339,19 @@ abstract final class Updates {
   static void _downloadInBackground() {
     final core = _core, settings = _settings;
     final release = available.value;
-    final update = core?.status?.update;
-    if (core == null || settings == null || release == null || update == null) {
+    if (core == null || settings == null || release == null) return;
+    if (!newerVersion(release.version, appVersion)) return;
+    // Android's core cannot download (it does not update itself); the app
+    // downloads the APK itself, and the notice offers to install it.
+    if (Platform.isAndroid) {
+      if (!_downloadsAsked.add(release.version)) return;
+      final existing = androidDownload.value;
+      if (existing != null && existing.version == release.version) return;
+      unawaited(_downloadAndroidApk(release));
       return;
     }
-    if (!newerVersion(release.version, appVersion)) {
-      return;
-    }
+    final update = core.status?.update;
+    if (update == null) return;
     if (update.downloading || update.installing) return;
     if (update.ready && update.version == release.version) return;
     if (!_downloadsAsked.add(release.version)) return;
@@ -287,6 +377,12 @@ abstract final class Updates {
     final core = _core;
     if (core == null) return;
     failure.value = null;
+    // Android's core cannot update itself (update.Supported is false
+    // there): the app downloads the APK and opens Android's installer.
+    if (Platform.isAndroid) {
+      await _updateAndroid(release);
+      return;
+    }
     final current = core.status?.update;
     if (current != null &&
         current.ready &&
@@ -302,6 +398,105 @@ abstract final class Updates {
       );
     } on Exception catch (e) {
       _wanted = null;
+      failure.value = '$e';
+    }
+  }
+
+  /// The Update button on Android: opens Android's installer for an APK
+  /// already downloaded for [release], or downloads it first.
+  static Future<void> _updateAndroid(Release release) async {
+    try {
+      final file = await _androidApkFile(release.version);
+      if (await file.exists()) {
+        androidDownload.value = AndroidDownload(
+          version: release.version,
+          progress: 1,
+          file: file.path,
+        );
+        await _installAndroidApk(file.path);
+        return;
+      }
+    } on Exception {
+      // No cached APK; download it below.
+    }
+    final file = await _downloadAndroidApk(release);
+    if (file == null) return;
+    await _installAndroidApk(file);
+  }
+
+  /// The APK file for [version] in the app's cache.
+  static Future<File> _androidApkFile(String version) async {
+    final dir = await AndroidCore.cacheDir();
+    return File(
+      '$dir${Platform.pathSeparator}updates${Platform.pathSeparator}'
+      'Pani-VPN-$version.apk',
+    );
+  }
+
+  /// Downloads [release]'s APK into the app's cache and reports its
+  /// progress; the file's path, or null when it failed ([failure] says
+  /// why).
+  static Future<String?> _downloadAndroidApk(Release release) async {
+    final String url;
+    try {
+      url = await downloadUrl(release);
+    } on Exception catch (e) {
+      failure.value = '$e';
+      return null;
+    }
+    final File file;
+    try {
+      file = await _androidApkFile(release.version);
+      await file.parent.create(recursive: true);
+      // A stale download of another version is not installed any more.
+      for (final old in file.parent.listSync()) {
+        if (old is File &&
+            old.path != file.path &&
+            old.path.endsWith('.apk')) {
+          await old.delete();
+        }
+      }
+    } on Exception catch (e) {
+      failure.value = '$e';
+      return null;
+    }
+    androidDownload.value = AndroidDownload(
+      version: release.version,
+      progress: null,
+    );
+    try {
+      await downloadUpdateFile(
+        url,
+        file,
+        proxy: updateProxy(_core?.status),
+        onProgress: (progress) {
+          androidDownload.value = AndroidDownload(
+            version: release.version,
+            progress: progress,
+          );
+        },
+      );
+    } on Exception catch (e) {
+      failure.value = '$e';
+      androidDownload.value = null;
+      return null;
+    }
+    androidDownload.value = AndroidDownload(
+      version: release.version,
+      progress: 1,
+      file: file.path,
+    );
+    return file.path;
+  }
+
+  /// Opens Android's installer for the downloaded APK at [path].
+  static Future<void> _installAndroidApk(String path) async {
+    try {
+      final opened = await AndroidCore.installApk(path);
+      if (!opened) {
+        failure.value = 'Android installer could not be opened';
+      }
+    } on Exception catch (e) {
       failure.value = '$e';
     }
   }

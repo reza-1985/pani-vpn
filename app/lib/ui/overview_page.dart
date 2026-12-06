@@ -143,13 +143,29 @@ bool _wasConnected = false;
           child: PopScope(
             canPop: !mandatory,
             child: ListenableBuilder(
-              listenable: widget.core,
+              listenable: Listenable.merge([
+                widget.core,
+                Updates.androidDownload,
+                Updates.failure,
+              ]),
               builder: (context, _) {
                 final update = widget.core.status?.update;
                 final mine = update != null && update.version == release.version;
                 final downloading = mine && update.downloading;
                 final installing = mine && update.installing;
-                final busy = downloading || installing;
+                // Android's core does not update itself: the app downloads
+                // the APK itself, and its progress shows here too.
+                final android = Updates.androidDownload.value;
+                final androidDownloading = android != null &&
+                    android.version == release.version &&
+                    android.downloading;
+                final busy = downloading || installing || androidDownloading;
+                final progress = androidDownloading
+                    ? android.progress
+                    : downloading
+                    ? update.progress
+                    : null;
+                final failure = Updates.failure.value;
 
                 return Dialog(
                   backgroundColor: const Color(0xFF191C32),
@@ -216,17 +232,28 @@ bool _wasConnected = false;
                             ClipRRect(
                               borderRadius: BorderRadius.circular(6),
                               child: LinearProgressIndicator(
-                                value: downloading ? update.progress : null,
+                                value: progress,
                               ),
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              downloading
+                              downloading || androidDownloading
                                   ? 'در حال دانلود نسخه ${release.version}...'
                                   : 'در حال نصب نسخه ${release.version}...',
                               style: const TextStyle(
                                 color: Color(0xFFB3B8D0),
                                 fontSize: 12,
+                              ),
+                            ),
+                          ],
+                          if (failure != null) ...[
+                            const SizedBox(height: 14),
+                            Text(
+                              failure,
+                              style: const TextStyle(
+                                color: Color(0xFFFF8A80),
+                                fontSize: 12,
+                                height: 1.4,
                               ),
                             ),
                           ],
@@ -3022,9 +3049,10 @@ class _NoticesState extends State<_Notices> {
 
 /// A newer version on GitHub. The desktop apps (Windows, Linux, macOS)
 /// install it themselves: Update downloads it (its progress shows here),
-/// then the app closes and opens again as the new version; on Android it
-/// downloads here and Update opens Android's installer (or, with Update in
-/// the app off, Download opens the browser; Updates).
+/// then the app closes and opens again as the new version; on Android the
+/// app downloads the APK itself (its progress shows here) and Update opens
+/// Android's installer (or, with Update in the app off, Download opens the
+/// browser; Updates).
 /// After an update, what it did. Closed, a version's notice stays away
 /// until a later version.
 class _UpdateNotice extends StatelessWidget {
@@ -3044,6 +3072,7 @@ class _UpdateNotice extends StatelessWidget {
       Updates.available,
       Updates.failure,
       Updates.resultSeen,
+      Updates.androidDownload,
     ]),
     builder: (context, _) {
       final l = AppLocalizations.of(context);
@@ -3070,6 +3099,65 @@ class _UpdateNotice extends StatelessWidget {
           ? null
           : () => settings.update(dismissedUpdate: release.version);
       if (update == null) {
+        // Android has no core update state (its core does not update
+        // itself): the app downloads the APK itself, with progress here,
+        // and Update opens Android's installer.
+        if (Platform.isAndroid) {
+          final android = Updates.androidDownload.value;
+          if (android != null && android.version == release.version) {
+            if (android.downloading) {
+              return _UpdateBanner(
+                palette: palette,
+                icon: Icons.downloading_rounded,
+                text: l.updateDownloading(release.version),
+                busy: true,
+                progress: android.progress,
+              );
+            }
+            return _UpdateBanner(
+              palette: palette,
+              icon: Icons.system_update_rounded,
+              problem: release.mandatory,
+              text: l.updateReady(release.version),
+              action: (
+                label: l.updateNow,
+                icon: Icons.system_update_alt_rounded,
+                onPressed: () => Updates.update(release),
+              ),
+              onClose: dismiss,
+            );
+          }
+          final failure = Updates.failure.value;
+          if (failure != null) {
+            return _UpdateBanner(
+              palette: palette,
+              icon: Icons.error_outline_rounded,
+              text: l.updateFailed(release.version),
+              tooltip: failure,
+              problem: true,
+              action: (
+                label: l.tryAgain,
+                icon: Icons.refresh_rounded,
+                onPressed: () => Updates.update(release),
+              ),
+              onClose: dismiss,
+            );
+          }
+          return _UpdateBanner(
+            palette: palette,
+            icon: Icons.system_update_rounded,
+            problem: release.mandatory,
+            text: release.mandatory
+                ? l.updateRequired(release.version)
+                : l.updateAvailable(release.version),
+            action: (
+              label: l.updateNow,
+              icon: Icons.system_update_alt_rounded,
+              onPressed: () => Updates.update(release),
+            ),
+            onClose: dismiss,
+          );
+        }
         return _UpdateBanner(
           palette: palette,
           icon: Icons.system_update_rounded,
