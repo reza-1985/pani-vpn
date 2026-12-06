@@ -178,7 +178,7 @@ jobs:
           cache: true
       - name: Generate orb face asset and web logo
         run: |
-          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet pillow
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --break-system-packages --quiet pillow
           python3 scripts/make_orb_face.py
           cp app/assets/logo.png core/internal/service/web/logo.png
           cp app/assets/logo.png core/internal/service/web/icon.png
