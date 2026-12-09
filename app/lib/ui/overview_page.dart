@@ -312,6 +312,7 @@ final onOpenServers = widget.onOpenServers;
 final onOpenAccounts = widget.onOpenAccounts;
 final onOpenConnection = widget.onOpenConnection;
 final onOpenUpstreamProxy = widget.onOpenUpstreamProxy;
+final onOpenWarp = widget.onOpenWarp;
     final status = core.status!;
     final showIp = settings.showPublicIp;
     final running = status.state.phase == Phase.running;
