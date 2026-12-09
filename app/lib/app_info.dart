@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -42,10 +43,36 @@ String get updateServer =>
       '',
     );
 
-/// The Linux archive's name part for the processor in Dart's
-/// [platformVersion] ("... on "linux_arm64"").
-String linuxName(String platformVersion) =>
-    'Linux-${platformVersion.contains('arm64') ? 'arm64' : 'amd64'}.tar.gz';
+/// The name part of the Linux file for the processor in Dart's
+/// [platformVersion] ("... on "linux_arm64"") and the [packaging] (see
+/// archiveKey; without one, this copy's): the tar.gz, the AppImage, the
+/// .deb, or the .rpm, each with its processor named as its family names it.
+String linuxName(String platformVersion, {String? packaging}) {
+  final arm = platformVersion.contains('arm64');
+  final debian = arm ? 'arm64' : 'amd64', other = arm ? 'aarch64' : 'x86_64';
+  return switch (packaging ?? linuxPackaging ?? '') {
+    'appimage' => 'Linux-$other.AppImage',
+    'deb' => 'Linux-$debian.deb',
+    'rpm' => 'Linux-$other.rpm',
+    _ => 'Linux-$debian.tar.gz',
+  };
+}
+
+/// The Linux packaging prefixes of the manifest's download keys.
+const linuxPackagings = ['appimage', 'deb', 'rpm'];
+
+/// The file of [downloads] that this copy of [os]'s app takes; on Linux the
+/// tar.gz when the release has none of this copy's packaging, which tells
+/// that the release is there all the same (the Download button then opens
+/// its page). [packaging] as archiveKey's.
+T? ownDownload<T>(
+  Map<String, T> downloads,
+  String os,
+  String platformVersion, {
+  String? packaging,
+}) =>
+    downloads[archiveKey(os, platformVersion, packaging: packaging)] ??
+    downloads[archiveKey(os, platformVersion, packaging: '')];
 
 /// The name part of the release file that [os]'s app installs or downloads
 /// (`Pani-VPN-<part>`); a release that has it was built for
@@ -88,6 +115,9 @@ Future<Release?> checkForUpdate({
     ..connectionTimeout = const Duration(seconds: 15)
     ..findProxy = (_) =>
         proxy == null || srv.isNotEmpty ? 'DIRECT' : 'PROXY $proxy; DIRECT';
+  // A manifest that could not be fetched for want of a network, kept so
+  // that a failed check says so instead of only "unavailable".
+  final offline = <Exception>[];
   try {
     final system = os ?? Platform.operatingSystem;
     var metadata = await _updateMetadata(
@@ -98,6 +128,7 @@ Future<Release?> checkForUpdate({
       repo,
       check,
       current,
+      offline,
     );
     final mirror =
         updatesMirror ??
@@ -111,10 +142,12 @@ Future<Release?> checkForUpdate({
         repo,
         check,
         current,
+        offline,
       );
     }
     if (metadata == null) {
       if (system == 'android') {
+        if (offline.isNotEmpty) throw offline.last;
         throw const HttpException('Android update metadata is unavailable');
       }
       return await _latestRelease(client, srv, repo, current, system);
@@ -123,7 +156,7 @@ Future<Release?> checkForUpdate({
     final release = metadata.release;
     if (!newerVersion(release.version, current)) return null;
     if (release.downloads.isNotEmpty) {
-      final asset = release.downloads[archiveKey(system, Platform.version)];
+      final asset = ownDownload(release.downloads, system, Platform.version);
       if (asset == null) {
         throw const FormatException('No update package for this system');
       }
@@ -164,6 +197,7 @@ Future<({Release release, List<Announcement> announcements})?> _updateMetadata(
   String repo,
   UpdateCheck check,
   String current,
+  List<Exception> offline,
 ) async {
   try {
     final (status, body) = await _get(client, url);
@@ -185,7 +219,9 @@ Future<({Release release, List<Announcement> announcements})?> _updateMetadata(
       );
       return release != null && release.downloads.isNotEmpty
           ? (
-              release: release,
+              release: release.withMirrors(
+                downloadMirrors(json['download_mirrors']),
+              ),
               announcements: parseAnnouncements(json['announcements']),
             )
           : null;
@@ -197,10 +233,18 @@ Future<({Release release, List<Announcement> announcements})?> _updateMetadata(
       release: Release(version, '$base/releases/tag/v$version'),
       announcements: <Announcement>[],
     );
+  } on Exception catch (e) {
+    if (isNetworkError(e)) offline.add(e);
+    return null;
   } catch (_) {
     return null;
   }
 }
+
+/// Whether [e] is a missing network rather than a bad answer: no
+/// connection, a timeout, or a refused handshake.
+bool isNetworkError(Object e) =>
+    e is SocketException || e is TimeoutException || e is TlsException;
 
 /// The latest release on GitHub (GitHub's API), when newer than [current].
 Future<Release?> _latestRelease(
@@ -250,7 +294,14 @@ Future<Release?> _latestRelease(
         for (final arch in ['universal', 'arm64-v8a', 'armeabi-v7a', 'x86_64'])
           arch: 'Android-$arch.apk',
       },
-      'linux' => {'amd64': 'Linux-amd64.tar.gz', 'arm64': 'Linux-arm64.tar.gz'},
+      'linux' => {
+        for (final pv in ['linux_x64', 'linux_arm64'])
+          for (final kind in ['', ...linuxPackagings])
+            archiveKey('linux', pv, packaging: kind): linuxName(
+              pv,
+              packaging: kind,
+            ),
+      },
       'macos' => {'archive': 'macOS.tar.gz', 'installer': 'macOS.dmg'},
       _ => <String, String>{},
     };
@@ -271,7 +322,7 @@ Future<Release?> _latestRelease(
       'downloads': downloads,
     });
     if (release == null ||
-        !release.downloads.containsKey(archiveKey(system, Platform.version))) {
+        ownDownload(release.downloads, system, Platform.version) == null) {
       throw const FormatException(
         'The release has no signed update package for this system',
       );

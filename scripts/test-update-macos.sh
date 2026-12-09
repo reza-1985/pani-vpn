@@ -57,8 +57,10 @@ finish() {
 trap finish EXIT
 
 # logged TEXT: the core's log says TEXT (the updater writes there too), in
-# the data folder under either name.
-logged() { cat "$data"/logs/*.log "$old_data"/logs/*.log 2>/dev/null | grep -qF -- "$1"; }
+# the data folder under either name. Only one of them has logs at a time,
+# so cat fails on the other; with pipefail that failure must not hide a
+# match.
+logged() { { cat "$data"/logs/*.log "$old_data"/logs/*.log 2>/dev/null || true; } | grep -qF -- "$1"; }
 # stopped: no program of the app runs, under either name.
 stopped() { ! pgrep -f "^$app/Contents/MacOS/" >/dev/null && ! pgrep -f "^$old_app/Contents/MacOS/" >/dev/null; }
 # wait_for WHAT SECONDS COMMAND...: until COMMAND succeeds.
@@ -113,20 +115,21 @@ bundle() {
 bundle "$work/new" "$version"
 bundle "$work/next" "$next"
 
-# The test releases, as the release job makes them: <v> under the old name
-# too (the old app's update looks for that), <v+1> under the new one; and
-# GitHub's answer for the latest release, which the app asks only without
-# updates.json.
+# The test releases, as the release job makes them, with the version in
+# the signed checksum list: <v> as the bridge release 1.0.23 is, under the
+# name before 1.0.9 too (the old app's update looks for that), <v+1> as
+# later releases are, under its fixed name only; and GitHub's answer for
+# the latest release, which the app asks only without updates.json.
 # release VERSION FILE DIR: the release of VERSION with DIR's app as FILE.
 release() {
   local dir="$work/www/releases/download/v$1"
   mkdir -p "$dir"
   COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "$dir/$2" -C "$3" "Arman VPN.app"
-  (cd "$dir" && shasum -a 256 "$2" >SHA256SUMS.txt)
+  (cd "$dir" && shasum -a 256 "$2" >SHA256SUMS.txt && printf '# Arman VPN version: %s\n' "$1" >>SHA256SUMS.txt)
   (cd "$root/core" && go run ./tools/sign -key "$work/test.signing-key" "$dir/SHA256SUMS.txt")
 }
 release "$version" "Firefox-VPN-$version-macOS.tar.gz" "$work/new"
-release "$next" "Arman-VPN-$next-macOS.tar.gz" "$work/next"
+release "$next" "Arman-VPN-macOS.tar.gz" "$work/next"
 # offer VERSION: updates.json offers it to macOS.
 offer() {
   printf '{"macos": "%s"}\n' "$1" >"$work/www/updates.json"

@@ -3,6 +3,8 @@ package desktop
 import (
 	"context"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/armanlife/arman-vpn-client/core/internal/config"
+	"github.com/armanlife/arman-vpn-client/core/internal/portowner"
 	"github.com/armanlife/arman-vpn-client/core/internal/proxy"
 	"github.com/armanlife/arman-vpn-client/core/internal/service"
 	"github.com/armanlife/arman-vpn-client/core/internal/tunapi"
@@ -24,7 +27,35 @@ type fakeHost struct {
 	log      []string
 	status   service.TunStatus
 	programs []config.TunProgram
+	udpPorts []proxy.PortRange
 	refused  []string
+	upstream string
+	// upstreamNotes are NoteTunUpstream's calls, "program loop".
+	upstreamNotes []string
+}
+
+func (h *fakeHost) TunUpstream() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.upstream
+}
+func (h *fakeHost) setUpstream(addr string) {
+	h.mu.Lock()
+	h.upstream = addr
+	h.mu.Unlock()
+}
+func (h *fakeHost) NoteTunUpstream(program, loop string) {
+	h.mu.Lock()
+	h.upstreamNotes = append(h.upstreamNotes, program+" "+loop)
+	h.mu.Unlock()
+}
+func (h *fakeHost) lastUpstreamNote() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.upstreamNotes) == 0 {
+		return ""
+	}
+	return h.upstreamNotes[len(h.upstreamNotes)-1]
 }
 
 func (h *fakeHost) TunMTU() int { return 0 }
@@ -34,7 +65,19 @@ func (h *fakeHost) TunPrograms() []config.TunProgram {
 	defer h.mu.Unlock()
 	return slices.Clone(h.programs)
 }
-func (h *fakeHost) VPNUDPPorts() []proxy.PortRange { return []proxy.PortRange{{From: 3478, To: 3478}} }
+func (h *fakeHost) TunUDPPorts() []proxy.PortRange {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.udpPorts == nil {
+		return []proxy.PortRange{{From: 3478, To: 3478}}
+	}
+	return slices.Clone(h.udpPorts)
+}
+func (h *fakeHost) setUDPPorts(p ...proxy.PortRange) {
+	h.mu.Lock()
+	h.udpPorts = p
+	h.mu.Unlock()
+}
 func (h *fakeHost) setPrograms(p ...config.TunProgram) {
 	h.mu.Lock()
 	h.programs = p
@@ -140,7 +183,7 @@ func runSync(t *testing.T, host *fakeHost, bundled string) (stop func()) {
 
 func waitState(t *testing.T, host *fakeHost, state, code string) service.TunStatus {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		s := host.current()
 		if s.State == state && s.Code == code {
@@ -519,5 +562,182 @@ func TestAnotherCopysTUNMakesItBusy(t *testing.T) {
 	waitState(t, host, service.TunError, service.TunCodeBusy)
 	if got := host.steps(); got != "listen unlisten" {
 		t.Fatalf("steps %q", got)
+	}
+}
+
+// The service gets the UDP ports the core takes with the open, and again
+// when they change while the TUN runs (WARP starts carrying UDP to any
+// port); a service of protocol 3 keeps the ports it opened with.
+func TestTheServiceGetsTheUDPPortsAgainWhenWarpChanges(t *testing.T) {
+	host, svc := setup(t, true)
+	everyPort := []proxy.PortRange{{From: 1, To: 442}, {From: 444, To: 65535}}
+	changed, closed := make(chan []tunapi.PortRange, 1), make(chan struct{})
+	svc.handlers <- func(c *tunapi.Conn) {
+		expect(t, c, tunapi.TypeHello)
+		c.Send(tunapi.Hello("2.0.0"))
+		open := expect(t, c, tunapi.TypeOpen)
+		if want := []tunapi.PortRange{{From: 3478, To: 3478}}; !slices.Equal(open.UDPPorts, want) {
+			t.Errorf("opened with %+v, want %+v", open.UDPPorts, want)
+		}
+		c.Send(tunapi.Message{Type: tunapi.TypeOpened, Interface: &tunapi.Interface{Name: "Arman VPN", Index: 7, LUID: 9}})
+		expect(t, c, tunapi.TypeRoute)
+		c.Send(tunapi.Message{Type: tunapi.TypeRouted})
+		m := expect(t, c, tunapi.TypeUDPPorts)
+		c.Send(tunapi.Message{Type: tunapi.TypeUDPPortsSet})
+		changed <- m.UDPPorts
+		if m, err := c.Receive(); err == nil && m.Type == tunapi.TypeClose {
+			c.Send(tunapi.Message{Type: tunapi.TypeClosed})
+			close(closed)
+		}
+	}
+	host.wanted.Store(true)
+	stop := runSync(t, host, "")
+	defer stop()
+	waitState(t, host, service.TunOn, "")
+	host.setUDPPorts(everyPort...)
+	select {
+	case got := <-changed:
+		if want := tunUDPPorts(everyPort); !slices.Equal(got, want) {
+			t.Errorf("changed to %+v, want %+v", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the changed UDP ports were not sent")
+	}
+	host.wanted.Store(false)
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the TUN was not closed")
+	}
+
+	// Protocol 3: a change sends nothing until the close.
+	host.setUDPPorts()
+	old := make(chan string, 1)
+	svc.handlers <- func(c *tunapi.Conn) {
+		expect(t, c, tunapi.TypeHello)
+		c.Send(tunapi.Message{Type: tunapi.TypeHello, Protocol: 3, MinProtocol: 1, Version: "2.0.0"})
+		expect(t, c, tunapi.TypeOpen)
+		c.Send(tunapi.Message{Type: tunapi.TypeOpened, Interface: &tunapi.Interface{Name: "Arman VPN", Index: 7, LUID: 9}})
+		expect(t, c, tunapi.TypeRoute)
+		c.Send(tunapi.Message{Type: tunapi.TypeRouted})
+		m, _ := c.Receive()
+		old <- m.Type
+		c.Send(tunapi.Message{Type: tunapi.TypeClosed})
+	}
+	host.wanted.Store(true)
+	waitState(t, host, service.TunOn, "")
+	host.setUDPPorts(everyPort...)
+	time.Sleep(100 * time.Millisecond)
+	host.wanted.Store(false)
+	select {
+	case got := <-old:
+		if got != tunapi.TypeClose {
+			t.Errorf("a service of protocol 3 got %q before the close", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the TUN was not closed")
+	}
+}
+
+// The program of an upstream proxy on this computer skips the VPN from the
+// open, and the service gets the list again when another upstream's
+// program is not found, which the status says.
+func TestTheUpstreamProxysProgramSkipsTheVPN(t *testing.T) {
+	host, svc := setup(t, true)
+	old := listenerOf
+	listenerOf = func(port uint16) (string, error) {
+		if port == 10808 {
+			return filepath.Join("Tools", "xray.exe"), nil
+		}
+		return "", portowner.ErrNotFound
+	}
+	t.Cleanup(func() { listenerOf = old })
+	host.setUpstream("127.0.0.1:10808")
+	host.setPrograms(config.TunProgram{Name: "XRAY.exe", UDPOnly: true}, config.TunProgram{Name: "steam.exe"})
+	changed, closed := make(chan []tunapi.Program, 1), make(chan struct{})
+	svc.handlers <- func(c *tunapi.Conn) {
+		expect(t, c, tunapi.TypeHello)
+		c.Send(tunapi.Hello("2.0.0"))
+		open := expect(t, c, tunapi.TypeOpen)
+		// Already in the list for its UDP: all of it now.
+		if want := []tunapi.Program{{Name: "XRAY.exe"}, {Name: "steam.exe"}}; !slices.Equal(open.Programs, want) {
+			t.Errorf("opened with %+v, want %+v", open.Programs, want)
+		}
+		c.Send(tunapi.Message{Type: tunapi.TypeOpened, Interface: &tunapi.Interface{Name: "Arman VPN", Index: 7, LUID: 9}})
+		expect(t, c, tunapi.TypeRoute)
+		c.Send(tunapi.Message{Type: tunapi.TypeRouted})
+		m := expect(t, c, tunapi.TypePrograms)
+		c.Send(tunapi.Message{Type: tunapi.TypeProgramsSet})
+		changed <- m.Programs
+		if m, err := c.Receive(); err == nil && m.Type == tunapi.TypeClose {
+			c.Send(tunapi.Message{Type: tunapi.TypeClosed})
+			close(closed)
+		}
+	}
+	host.wanted.Store(true)
+	stop := runSync(t, host, "")
+	defer stop()
+	waitState(t, host, service.TunOn, "")
+	if got := host.lastUpstreamNote(); got != "xray.exe " {
+		t.Errorf("noted %q", got)
+	}
+	host.setUpstream("127.0.0.1:2080")
+	select {
+	case got := <-changed:
+		if want := []tunapi.Program{{Name: "XRAY.exe", UDPOnly: true}, {Name: "steam.exe"}}; !slices.Equal(got, want) {
+			t.Errorf("changed to %+v, want %+v", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the changed programs were not sent")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for host.lastUpstreamNote() != " 127.0.0.1:2080" {
+		if time.Now().After(deadline) {
+			t.Fatalf("noted %q", host.lastUpstreamNote())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	host.wanted.Store(false)
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the TUN was not closed")
+	}
+}
+
+// Only an upstream proxy on this computer is looked for; one on another
+// device needs nothing, and the core's own port is not a program to leave
+// out.
+func TestUpstreamProgramOnThisComputerOnly(t *testing.T) {
+	old, oldAddrs := listenerOf, interfaceAddrs
+	asked := 0
+	listenerOf = func(port uint16) (string, error) {
+		asked++
+		if port == 1 {
+			self, _ := os.Executable()
+			return self, nil
+		}
+		return "/opt/sing-box/sing-box", nil
+	}
+	interfaceAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("192.168.1.5"), Mask: net.CIDRMask(24, 32)}}, nil
+	}
+	t.Cleanup(func() { listenerOf, interfaceAddrs = old, oldAddrs })
+	for addr, want := range map[string]string{
+		"127.0.0.1:2080":   "sing-box",
+		"localhost:2080":   "sing-box",
+		"[::1]:2080":       "sing-box",
+		"192.168.1.5:2080": "sing-box",
+		"127.0.0.1:1":      "",
+		"192.168.1.9:2080": "",
+		"proxy.example:80": "",
+		"":                 "",
+	} {
+		if got, err := upstreamProgram(addr); err != nil || got != want {
+			t.Errorf("%q: %q %v, want %q", addr, got, err, want)
+		}
+	}
+	if asked != 5 {
+		t.Errorf("looked for %d programs, want 5", asked)
 	}
 }

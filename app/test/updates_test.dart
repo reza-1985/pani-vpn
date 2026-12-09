@@ -25,6 +25,32 @@ Future<String> serve(
 void main() {
   const page = 'https://github.com/o/r/releases/tag/v1.2.3';
 
+  test('a Download link fetches the newest release, passed on later too', () {
+    expect(
+      latestLink(
+        'https://github.com/o/r/releases/download/v1.0.22/Arman-VPN-Android-universal.apk',
+      ),
+      'https://github.com/o/r/releases/latest/download/Arman-VPN-Android-universal.apk',
+    );
+    // A release page's file.
+    expect(
+      latestLink(apkUrl(page, 'arm64-v8a')),
+      'https://github.com/o/r/releases/latest/download/Arman-VPN-Android-arm64-v8a.apk',
+    );
+    expect(
+      latestLink(releaseFileUrl(page, windowsName(installed: true))),
+      'https://github.com/o/r/releases/latest/download/Arman-VPN-Windows-Setup-x64.exe',
+    );
+    // Other hosts' links stay as they are.
+    for (final url in [
+      'https://downloads.example/download/v1.2.3/Arman-VPN-Android-universal.apk',
+      'https://github.com/o/r/releases/tag/v1.2.3',
+      'https://github.com/o/r/releases/download/v1.2.3/file?x=1',
+    ]) {
+      expect(latestLink(url), url);
+    }
+  });
+
   test('a phone downloads the APK for its processor', () {
     expect(
       apkUrl(page, 'arm64-v8a'),
@@ -59,6 +85,79 @@ void main() {
     );
     expect(linuxName('3.10.0 (stable) on "linux_arm64"'), 'Linux-arm64.tar.gz');
     expect(linuxName('3.10.0 (stable) on "linux_x64"'), 'Linux-amd64.tar.gz');
+  });
+
+  test('a copy that runs from the AppImage takes the AppImage', () {
+    const x64 = '3.10.0 (stable) on "linux_x64"';
+    const arm = '3.10.0 (stable) on "linux_arm64"';
+    expect(linuxName(x64, packaging: 'appimage'), 'Linux-x86_64.AppImage');
+    expect(linuxName(arm, packaging: 'appimage'), 'Linux-aarch64.AppImage');
+    expect(archiveKey('linux', x64, packaging: 'appimage'), 'appimage-amd64');
+    expect(archiveKey('linux', arm, packaging: 'appimage'), 'appimage-arm64');
+    expect(archiveKey('linux', arm, packaging: ''), 'arm64');
+    const env = {
+      'APPIMAGE': '/home/u/Apps/Arman-VPN-Linux-x86_64.AppImage',
+      'APPDIR': '/tmp/.mount_ArmanAb12',
+    };
+    expect(
+      appImageOf(env, '/tmp/.mount_ArmanAb12/arman-vpn/arman-vpn'),
+      '/home/u/Apps/Arman-VPN-Linux-x86_64.AppImage',
+    );
+    // Started from elsewhere with the variables set (by an AppImage that
+    // started it): not running from it.
+    expect(appImageOf(env, '/home/u/.local/share/arman-vpn/app'), isNull);
+    expect(appImageOf(env, '/tmp/.mount_ArmanAb12x/arman-vpn'), isNull);
+    expect(appImageOf(const {}, '/tmp/.mount_ArmanAb12/arman-vpn'), isNull);
+  });
+
+  test('a copy a .deb or .rpm installed takes the same kind', () {
+    const x64 = '3.10.0 (stable) on "linux_x64"';
+    const arm = '3.10.0 (stable) on "linux_arm64"';
+    expect(linuxName(x64, packaging: 'deb'), 'Linux-amd64.deb');
+    expect(linuxName(arm, packaging: 'deb'), 'Linux-arm64.deb');
+    expect(linuxName(x64, packaging: 'rpm'), 'Linux-x86_64.rpm');
+    expect(linuxName(arm, packaging: 'rpm'), 'Linux-aarch64.rpm');
+    expect(archiveKey('linux', x64, packaging: 'rpm'), 'rpm-amd64');
+    expect(archiveKey('linux', arm, packaging: 'deb'), 'deb-arm64');
+
+    final dir = Directory.systemTemp.createTempSync('packaging');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    expect(packagingOf(null, dir.path), isNull);
+    File('${dir.path}/package').writeAsStringSync('rpm\n');
+    expect(packagingOf(null, dir.path), 'rpm');
+    expect(packagingOf('/home/u/a.AppImage', dir.path), 'appimage');
+    File('${dir.path}/package').writeAsStringSync('snap\n');
+    expect(packagingOf(null, dir.path), isNull);
+
+    // A release without this kind still counts by its tar.gz.
+    const downloads = {'amd64': 'tar', 'deb-arm64': 'deb'};
+    expect(ownDownload(downloads, 'linux', x64, packaging: 'deb'), 'tar');
+    expect(ownDownload(downloads, 'linux', arm, packaging: 'deb'), 'deb');
+    expect(ownDownload(downloads, 'linux', arm, packaging: 'rpm'), isNull);
+
+    // The core installs none of them: the package manager does.
+    final release = releaseFromJson({
+      'version': '1.2.3',
+      'release_url': 'https://github.com/o/r/releases/tag/v1.2.3',
+      'checksums_url': 'https://github.com/o/r/releases/download/v1.2.3/SHA256SUMS.txt',
+      'signature_url':
+          'https://github.com/o/r/releases/download/v1.2.3/SHA256SUMS.txt.sig',
+      'downloads': {
+        'deb-amd64': {
+          'file': 'Arman-VPN-Linux-amd64.deb',
+          'url':
+              'https://github.com/o/r/releases/download/v1.2.3/Arman-VPN-Linux-amd64.deb',
+        },
+      },
+    })!;
+    expect(
+      () => release.installSource(
+        os: 'linux',
+        platformVersion: x64,
+        packaging: 'deb',
+      ),
+      throwsFormatException,
+    );
   });
 
   group('the update check', () {
@@ -110,6 +209,30 @@ void main() {
         isNull,
       );
       expect(mirrorRequests, isEmpty);
+    });
+
+    test('Android without a network says so, not only unavailable', () async {
+      // A port nothing listens on: both addresses refuse the connection.
+      final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final closed = 'http://127.0.0.1:${socket.port}';
+      await socket.close();
+      await expectLater(
+        checkForUpdate(
+          server: closed,
+          updatesMirror: '$closed/updates.json',
+          os: 'android',
+          current: '1.0.4',
+        ),
+        throwsA(isA<SocketException>()),
+      );
+    });
+
+    test('Android with an unusable answer is unavailable', () async {
+      final primary = await serve({'GET /updates.json': (503, '')});
+      await expectLater(
+        checkForUpdate(server: primary, os: 'android', current: '1.0.4'),
+        throwsA(isA<HttpException>()),
+      );
     });
 
     test('the mirror supplies metadata when the primary is unusable', () async {

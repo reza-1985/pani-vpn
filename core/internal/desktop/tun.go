@@ -4,19 +4,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/armanlife/arman-vpn-client/core/internal/appimage"
 	"github.com/armanlife/arman-vpn-client/core/internal/config"
 	"github.com/armanlife/arman-vpn-client/core/internal/egress"
 	"github.com/armanlife/arman-vpn-client/core/internal/logx"
+	"github.com/armanlife/arman-vpn-client/core/internal/portowner"
 	"github.com/armanlife/arman-vpn-client/core/internal/proxy"
 	"github.com/armanlife/arman-vpn-client/core/internal/service"
 	"github.com/armanlife/arman-vpn-client/core/internal/tunapi"
 	"github.com/armanlife/arman-vpn-client/core/internal/version"
+	"github.com/armanlife/arman-vpn-client/core/internal/warp"
 )
 
 // The TUN mode in the app's core process. While the daemon wants a TUN
@@ -36,8 +43,10 @@ type tunHost interface {
 	ReconnectUpstream()
 	TunPrograms() []config.TunProgram
 	TunMTU() int
-	VPNUDPPorts() []proxy.PortRange
+	TunUDPPorts() []proxy.PortRange
 	NoteRefusedUDP(program, path string)
+	TunUpstream() string
+	NoteTunUpstream(program, loop string)
 }
 
 // Replaced in tests.
@@ -47,6 +56,8 @@ var (
 	setTun       = egress.SetTun
 	clearTun     = egress.ClearTun
 	tunPoll      = time.Second
+	// listenerOf finds the program behind a port of this computer.
+	listenerOf = portowner.Listener
 	// tunRestartWait bounds the wait for the service to answer again after
 	// it updated itself.
 	tunRestartWait = 30 * time.Second
@@ -75,10 +86,21 @@ type tunSync struct {
 	// app was just updated).
 	refresh bool
 	// protocol is the session's protocol version; programs are the
-	// programs that skip the VPN as the service last got them.
+	// programs that skip the VPN, and udpPorts the UDP ports the core
+	// takes, as the service last got them.
 	protocol int
 	programs []tunapi.Program
+	udpPorts []tunapi.PortRange
+	// upstream is the upstream proxy last looked at, when, and the file
+	// name of its program on this computer, which skips the VPN.
+	upstream        string
+	upstreamChecked time.Time
+	upstreamProgram string
 }
+
+// upstreamRecheck is how often the upstream proxy's program is looked for
+// again: another may listen on its port by now.
+const upstreamRecheck = 30 * time.Second
 
 func newTunSync(host tunHost, bundled string) *tunSync {
 	return &tunSync{host: host, bundled: bundled, updated: map[string]bool{}}
@@ -102,6 +124,13 @@ func tunAvailable() (bundled string, ok bool) {
 		bundled = filepath.Join(filepath.Dir(exe), tunapi.ExeName)
 		if _, err := os.Stat(bundled); err != nil {
 			bundled = ""
+		} else if staged, err := appimage.Staged(bundled); err != nil {
+			// The service updates itself from this copy as root, which
+			// cannot read inside the AppImage's mount.
+			logx.Warn("app: copying the TUN service out of the AppImage failed err=%s", logx.Err(err))
+			bundled = ""
+		} else {
+			bundled = staged
 		}
 	}
 	installed, _ := tunInstalled()
@@ -133,6 +162,8 @@ func (t *tunSync) run(ctx context.Context) {
 	}
 	for {
 		wanted := t.host.TunWanted()
+		// Before an open, which takes the upstream proxy's program too.
+		t.checkUpstream(wanted)
 		switch {
 		case wanted && t.conn == nil && !time.Now().Before(t.retryAt):
 			t.start(ctx)
@@ -143,6 +174,7 @@ func (t *tunSync) run(ctx context.Context) {
 			t.host.SetTunStatus(service.TunStatus{State: service.TunOff})
 		}
 		t.syncPrograms()
+		t.syncUDPPorts()
 		var events <-chan tunapi.Message
 		if t.conn != nil {
 			events = t.events
@@ -168,13 +200,117 @@ func (t *tunSync) run(ctx context.Context) {
 }
 
 // tunPrograms are the programs that skip the VPN, as the service takes
-// them.
-func tunPrograms(programs []config.TunProgram) []tunapi.Program {
-	out := make([]tunapi.Program, 0, len(programs))
+// them, the WARP engine, and the upstream proxy's program on this computer
+// (upstream, a file name; checkUpstream): each is the core's way out, and
+// its own connections through the TUN would loop back into it.
+func tunPrograms(programs []config.TunProgram, upstream string) []tunapi.Program {
+	out := make([]tunapi.Program, 0, len(programs)+2)
 	for _, p := range programs {
 		out = append(out, tunapi.Program{Name: p.Name, UDPOnly: p.UDPOnly})
 	}
+	ways := []string{upstream}
+	if bin, ok := warp.Binary(); ok {
+		ways = append(ways, filepath.Base(bin))
+	}
+	for _, name := range ways {
+		// All of it, even when the list has it for its UDP alone.
+		if name == "" {
+			continue
+		}
+		if i := slices.IndexFunc(out, func(p tunapi.Program) bool { return strings.EqualFold(p.Name, name) }); i >= 0 {
+			out[i].UDPOnly = false
+			continue
+		}
+		out = append(out, tunapi.Program{Name: name})
+	}
 	return out
+}
+
+// checkUpstream looks for the program of an upstream proxy on this
+// computer (network.upstream_proxy, such as v2rayN's or a WARP engine of
+// the user's own) while the TUN is wanted: its connections to its server
+// would go into the TUN, back to the core, and on to it again, so it skips
+// the VPN (tunPrograms). When it cannot be found, or cannot skip the VPN
+// here (macOS), the status says so (TunStatus.UpstreamLoop).
+func (t *tunSync) checkUpstream(wanted bool) {
+	addr := ""
+	if wanted {
+		addr = t.host.TunUpstream()
+	}
+	if addr == t.upstream && (addr == "" || time.Since(t.upstreamChecked) < upstreamRecheck) {
+		return
+	}
+	changed := addr != t.upstream
+	t.upstream, t.upstreamChecked = addr, time.Now()
+	program, err := upstreamProgram(addr)
+	switch {
+	case err != nil:
+		if changed || t.upstreamProgram != "" {
+			logx.Warn("TUN: the program of the upstream proxy on this computer was not found; its connections come back into the VPN unless it skips it (Settings, TUN) upstream=%s err=%s", addr, logx.Err(err))
+		}
+		t.upstreamProgram = ""
+		t.host.NoteTunUpstream("", addr)
+	default:
+		if program != "" && program != t.upstreamProgram {
+			logx.Info("TUN: the upstream proxy's program skips the VPN program=%s upstream=%s", program, addr)
+		}
+		t.upstreamProgram = program
+		t.host.NoteTunUpstream(program, "")
+	}
+}
+
+// upstreamProgram is the file name of the program that listens on addr
+// when addr is on this computer; empty, with no error, when it is not
+// (another device, or the core itself).
+func upstreamProgram(addr string) (string, error) {
+	host, portText, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", nil
+	}
+	port, err := strconv.ParseUint(portText, 10, 16)
+	if err != nil || !onThisComputer(host) {
+		return "", nil
+	}
+	path, err := listenerOf(uint16(port))
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Base(path)
+	if self, err := os.Executable(); err == nil && strings.EqualFold(filepath.Base(self), name) {
+		return "", nil
+	}
+	return name, nil
+}
+
+// interfaceAddrs lists this computer's addresses; tests replace it.
+var interfaceAddrs = net.InterfaceAddrs
+
+// onThisComputer reports whether host names this computer: localhost, a
+// loopback address, or one of its interfaces' addresses.
+func onThisComputer(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	if ip.IsLoopback() || ip.IsUnspecified() {
+		return true
+	}
+	addrs, err := interfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if local, ok := netip.AddrFromSlice(n.IP); ok && local.Unmap() == ip {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // syncPrograms gives a running TUN the programs that skip the VPN again
@@ -183,7 +319,7 @@ func (t *tunSync) syncPrograms() {
 	if t.conn == nil || t.protocol < 2 {
 		return
 	}
-	programs := tunPrograms(t.host.TunPrograms())
+	programs := tunPrograms(t.host.TunPrograms(), t.upstreamProgram)
 	if slices.Equal(programs, t.programs) {
 		return
 	}
@@ -191,6 +327,33 @@ func (t *tunSync) syncPrograms() {
 	if t.conn.Send(tunapi.Message{Type: tunapi.TypePrograms, Programs: programs}) == nil {
 		t.programs = programs
 		logx.Info("TUN: programs that skip the VPN updated count=%d", len(programs))
+	}
+}
+
+// tunUDPPorts are the UDP ports the core takes, as the service takes them.
+func tunUDPPorts(ports []proxy.PortRange) []tunapi.PortRange {
+	out := make([]tunapi.PortRange, 0, len(ports))
+	for _, r := range ports {
+		out = append(out, tunapi.PortRange{From: r.From, To: r.To})
+	}
+	return out
+}
+
+// syncUDPPorts gives a running TUN the UDP ports the core takes again when
+// they changed (protocol 4): WARP started or stopped carrying the
+// connections, and with them UDP to any port. An older service keeps the
+// ports it opened with.
+func (t *tunSync) syncUDPPorts() {
+	if t.conn == nil || t.protocol < 4 {
+		return
+	}
+	ports := tunUDPPorts(t.host.TunUDPPorts())
+	if slices.Equal(ports, t.udpPorts) {
+		return
+	}
+	if t.conn.Send(tunapi.Message{Type: tunapi.TypeUDPPorts, UDPPorts: ports}) == nil {
+		t.udpPorts = ports
+		logx.Info("TUN: UDP ports through the VPN updated ranges=%d", len(ports))
 	}
 }
 
@@ -223,11 +386,8 @@ func (t *tunSync) start(ctx context.Context) {
 		return
 	}
 	// A service of an older protocol ignores the programs, or the UDP.
-	programs := tunPrograms(t.host.TunPrograms())
-	var udpPorts []tunapi.PortRange
-	for _, r := range t.host.VPNUDPPorts() {
-		udpPorts = append(udpPorts, tunapi.PortRange{From: r.From, To: r.To})
-	}
+	programs := tunPrograms(t.host.TunPrograms(), t.upstreamProgram)
+	udpPorts := tunUDPPorts(t.host.TunUDPPorts())
 	// tun.mtu; a service of an older protocol keeps its own.
 	reply, err := t.ask(conn, tunapi.Message{Type: tunapi.TypeOpen, Proxy: addr, Username: user, Password: password, Programs: programs, UDPPorts: udpPorts, MTU: t.host.TunMTU()})
 	if err == nil && (reply.Type != tunapi.TypeOpened || reply.Interface == nil) {
@@ -278,7 +438,7 @@ func (t *tunSync) start(ctx context.Context) {
 		}
 	}()
 	t.conn, t.events = conn, events
-	t.protocol, t.programs = tunapi.Common(peer.Protocol, peer.MinProtocol), programs
+	t.protocol, t.programs, t.udpPorts = tunapi.Common(peer.Protocol, peer.MinProtocol), programs, udpPorts
 	t.failures, t.retryAt = 0, time.Time{}
 	logx.Info("TUN on adapter=%q index=%d", iface.Name, iface.Index)
 	t.host.SetTunStatus(service.TunStatus{State: service.TunOn, ServiceVersion: serviceVersion})

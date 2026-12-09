@@ -157,7 +157,7 @@ class _BypassAppsPageState extends State<BypassAppsPage> {
         if (didPop && routing != null && routing.key != _initial) {
           AndroidCore.setAppRouting(routing, apply: true);
           AndroidCore.setRoutingEnabled(true);
-          AndroidCore.appRoutingMode.value = 'selected';
+          AndroidCore.appRoutingMode.value = routing.homeMode(enabled: true);
           AndroidCore.selectedAppsCount.value = routing.chosenCount;
         }
       },

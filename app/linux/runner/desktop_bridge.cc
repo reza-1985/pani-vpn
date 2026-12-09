@@ -37,9 +37,52 @@ struct Indicator {
   IndicatorSetTarget set_target = nullptr;
   IndicatorSetThemePath set_theme_path = nullptr;
 
+  // The system's library, or else the AppImage's own copy
+  // (scripts/build-appimage.sh), in the folder its AppRun names.
   bool Load() {
-    for (const char* name : {"libayatana-appindicator3.so.1",
-                             "libappindicator3.so.1"}) {
+    if (LoadFrom({"libayatana-appindicator3.so.1", "libappindicator3.so.1"})) {
+      return true;
+    }
+    const gchar* dir = g_getenv("ARMAN_VPN_TRAY_LIBS");
+    if (dir == nullptr || dir[0] == '\0') {
+      return false;
+    }
+    PreloadFolder(dir);
+    g_autofree gchar* path =
+        g_build_filename(dir, "libayatana-appindicator3.so.1", nullptr);
+    return LoadFrom({path});
+  }
+
+  // Loads the libraries in dir that the AppImage's copy needs, so that it
+  // finds them loaded by their names: each pass loads those whose own
+  // needs are met, until a pass loads none.
+  static void PreloadFolder(const gchar* dir) {
+    std::set<std::string> left;
+    if (GDir* d = g_dir_open(dir, 0, nullptr)) {
+      while (const gchar* name = g_dir_read_name(d)) {
+        if (g_str_has_prefix(name, "lib") && strstr(name, ".so") != nullptr &&
+            !g_str_has_prefix(name, "libayatana-appindicator3")) {
+          left.insert(name);
+        }
+      }
+      g_dir_close(d);
+    }
+    for (bool loaded = true; loaded && !left.empty();) {
+      loaded = false;
+      for (auto it = left.begin(); it != left.end();) {
+        g_autofree gchar* path = g_build_filename(dir, it->c_str(), nullptr);
+        if (dlopen(path, RTLD_NOW | RTLD_GLOBAL) != nullptr) {
+          it = left.erase(it);
+          loaded = true;
+        } else {
+          ++it;
+        }
+      }
+    }
+  }
+
+  bool LoadFrom(std::initializer_list<const char*> names) {
+    for (const char* name : names) {
       void* lib = dlopen(name, RTLD_NOW | RTLD_GLOBAL);
       if (lib == nullptr) {
         continue;
@@ -277,7 +320,7 @@ static void notify(DesktopBridge* self, const gchar* title, const gchar* body) {
 
 // The XDG autostart entry that starts the app at sign-in.
 static void set_autostart(DesktopBridge* self, bool enabled,
-                          const gchar* command) {
+                          const gchar* command, const gchar* icon) {
   g_autofree gchar* dir =
       g_build_filename(g_get_user_config_dir(), "autostart", nullptr);
   g_autofree gchar* path = g_build_filename(dir, kAutostartFile, nullptr);
@@ -298,7 +341,7 @@ static void set_autostart(DesktopBridge* self, bool enabled,
       "Icon=%s\n"
       "Terminal=false\n"
       "X-GNOME-Autostart-enabled=true\n",
-      command, self->app_icon.c_str());
+      command, icon[0] != '\0' ? icon : self->app_icon.c_str());
   g_file_set_contents(path, entry, -1, nullptr);
 }
 
@@ -336,7 +379,7 @@ static void method_call_cb(FlMethodChannel*, FlMethodCall* call,
     notify(self, string_arg(args, "title"), string_arg(args, "body"));
   } else if (strcmp(name, "setAutostart") == 0) {
     set_autostart(self, bool_arg(args, "enabled", false),
-                  string_arg(args, "command"));
+                  string_arg(args, "command"), string_arg(args, "icon"));
   } else if (strcmp(name, "show") == 0) {
     show_window(self);
   } else if (strcmp(name, "hide") == 0) {
