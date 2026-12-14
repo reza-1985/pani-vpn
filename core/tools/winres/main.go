@@ -73,7 +73,7 @@ func run(p program) error {
 		winversion.InternalName:     p.name,
 		// The publisher, as in the installer (AppPublisher) and the app.
 		winversion.CompanyName:    "Pani VPN",
-		winversion.LegalCopyright: "Copyright (c) 2026 Arman",
+		winversion.LegalCopyright: "Copyright (c) 2026 Pani VPN",
 	} {
 		if err := vi.Set(winversion.LangDefault, key, value); err != nil {
 			return err

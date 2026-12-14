@@ -44,9 +44,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Pani VPN
-AppPublisherURL=https://github.com/armanlife/arman-vpn-client
-AppSupportURL=https://github.com/armanlife/arman-vpn-client/issues
-AppUpdatesURL=https://github.com/armanlife/arman-vpn-client/releases
+AppPublisherURL=https://github.com/reza-1985/pani-vpn
+AppSupportURL=https://github.com/reza-1985/pani-vpn/issues
+AppUpdatesURL=https://github.com/reza-1985/pani-vpn/releases
 VersionInfoVersion={#AppVersion}
 DefaultDirName={code:DefaultDir}
 ; The folder is asked on the first install only; an update goes where the
@@ -235,7 +235,7 @@ end;
 // installed (core\cmd\arman-vpn-tun).
 function TunServiceInstalled: Boolean;
 begin
-  Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\ArmanVPNTun');
+  Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PaniVPNTun');
 end;
 
 // IsUnder tells whether Dir is Parent or a folder inside it.
@@ -310,6 +310,7 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     RegDeleteValue(HKCU, RunKey, '{#AppName}');
+    RegDeleteValue(HKCU, RunKey, 'Arman VPN');
     RegDeleteValue(HKCU, RunKey, 'Firefox VPN');
     if RegQueryDWordValue(HKCU, InternetKey, 'ProxyEnable', Enabled) and (Enabled = 1) and
        RegQueryStringValue(HKCU, InternetKey, 'ProxyServer', Server) and

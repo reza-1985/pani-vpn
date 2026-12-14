@@ -29,12 +29,12 @@ var (
 const fileCheckInterval = 10 * time.Second
 
 const (
-	logFilePrefix = "arman-vpn"
-	// The day files' name before 1.0.9, when the program was called
-	// Firefox VPN; they go as the others do.
-	legacyLogFilePrefix = "firefox-vpn"
-	logFileSuffix       = ".log"
-	dayLayout           = "2006-01-02"
+	logFilePrefix = "pani-vpn"
+	// Legacy day file prefixes from upstream releases; pruned along with current logs.
+	legacyArmanLogPrefix = "arman-vpn"
+	legacyLogFilePrefix  = "firefox-vpn"
+	logFileSuffix        = ".log"
+	dayLayout            = "2006-01-02"
 )
 
 // DayFile returns the log file of the local day of t in dir.
@@ -151,7 +151,9 @@ func pruneLogs(dir string, today time.Time) {
 	for _, entry := range entries {
 		name := entry.Name()
 		prefix := logFilePrefix
-		if strings.HasPrefix(name, legacyLogFilePrefix) {
+		if strings.HasPrefix(name, legacyArmanLogPrefix) {
+			prefix = legacyArmanLogPrefix
+		} else if strings.HasPrefix(name, legacyLogFilePrefix) {
 			prefix = legacyLogFilePrefix
 		}
 		if !entry.Type().IsRegular() || !strings.HasPrefix(name, prefix) {

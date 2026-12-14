@@ -12,44 +12,49 @@ import (
 	"github.com/armanlife/arman-vpn-client/core/internal/logx"
 )
 
-// The service of the versions before 1.0.9, when the program was called
-// Firefox VPN: its name and its folder in Program Files. The app of those
-// versions talks to it, the new app does not; installing or removing the
-// new service removes it (one administrator prompt, the first time TUN mode
-// is used after the update).
-const (
-	legacyServiceName = "FirefoxVPNTun"
-	legacyFolder      = "Firefox VPN"
-)
+// Legacy TUN services from earlier upstream names (Firefox VPN before 1.0.9
+// and Arman VPN before the Pani VPN service rename). Installing or removing
+// the PaniVPNTun service cleans both up automatically.
+var legacyServices = []struct {
+	serviceName string
+	folder      string
+	exeName     string
+}{
+	{serviceName: "FirefoxVPNTun", folder: "Firefox VPN", exeName: "firefox-vpn-tun.exe"},
+	{serviceName: "ArmanVPNTun", folder: "Arman VPN", exeName: "arman-vpn-tun.exe"},
+}
 
-// removeLegacy stops and removes the old service and its folder, if they
-// are there; a failure is logged, not returned, as the new service does not
-// need it.
+// removeLegacy stops and removes any older TUN services and their folders, if
+// present; failures are logged, not returned, as the new service does not need
+// them.
 func removeLegacy(m *mgr.Mgr) {
-	if s, err := m.OpenService(legacyServiceName); err == nil {
-		if err := stopService(s); err != nil {
-			logx.Warn("TUN service: stopping the old service failed err=%s", logx.Err(err))
+	pf, pfErr := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	for _, legacy := range legacyServices {
+		if s, err := m.OpenService(legacy.serviceName); err == nil {
+			if err := stopService(s); err != nil {
+				logx.Warn("TUN service: stopping legacy service %s failed err=%s", legacy.serviceName, logx.Err(err))
+			}
+			if err := s.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+				logx.Warn("TUN service: removing legacy service %s failed err=%s", legacy.serviceName, logx.Err(err))
+			}
+			s.Close()
 		}
-		if err := s.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
-			logx.Warn("TUN service: removing the old service failed err=%s", logx.Err(err))
+		if pfErr != nil {
+			continue
 		}
-		s.Close()
-	}
-	pf, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
-	if err != nil {
-		return
-	}
-	dir := filepath.Join(pf, legacyFolder)
-	if _, err := os.Stat(filepath.Join(dir, "firefox-vpn-tun.exe")); err != nil {
-		// Not the old service's folder (or gone already).
-		return
-	}
-	var last error
-	for range 20 {
-		if last = os.RemoveAll(dir); last == nil {
-			return
+		dir := filepath.Join(pf, legacy.folder)
+		if _, err := os.Stat(filepath.Join(dir, legacy.exeName)); err != nil {
+			continue
 		}
-		time.Sleep(500 * time.Millisecond)
+		var last error
+		for range 20 {
+			if last = os.RemoveAll(dir); last == nil {
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		if last != nil {
+			logx.Warn("TUN service: removing legacy folder %s failed err=%s", dir, logx.Err(last))
+		}
 	}
-	logx.Warn("TUN service: removing the old service's folder failed err=%s", logx.Err(last))
 }
