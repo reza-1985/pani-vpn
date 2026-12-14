@@ -57,7 +57,7 @@ class PortableEntry {
   String get desktopFile =>
       '[Desktop Entry]\n'
       'Type=Application\n'
-      'Name=Arman VPN\n'
+      'Name=Pani VPN\n'
       "Comment=Free VPN through Mozilla's servers\n"
       'Exec=${execArg(program)}\n'
       'Icon=$icon\n'

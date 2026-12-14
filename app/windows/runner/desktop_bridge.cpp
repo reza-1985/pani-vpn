@@ -341,14 +341,15 @@ void DesktopBridge::SetAutostart(bool enabled, const std::wstring& command) {
                     KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
     return;
   }
-  // The value's name before 1.0.9.
+  // Legacy Startup value names from upstream releases.
   RegDeleteValueW(key, L"Firefox VPN");
+  RegDeleteValueW(key, L"Arman VPN");
   if (enabled && !command.empty()) {
-    RegSetValueExW(key, L"Arman VPN", 0, REG_SZ,
+    RegSetValueExW(key, L"Pani VPN", 0, REG_SZ,
                    reinterpret_cast<const BYTE*>(command.c_str()),
                    static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
   } else {
-    RegDeleteValueW(key, L"Arman VPN");
+    RegDeleteValueW(key, L"Pani VPN");
   }
   RegCloseKey(key);
 }
