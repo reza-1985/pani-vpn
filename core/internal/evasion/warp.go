@@ -37,7 +37,7 @@ const fragmentAtSNI = "AETHER_MASQUE_H2_FRAGMENT_SNI=1"
 // that cuts OpenAI's names, three of other kinds whose real tunnels were
 // held 30 s without a cut on a home line (2026-12-08 and 12-09; not yet
 // measured on Irancell): grok.com, nodejs.org, hubspot.com.
-const sniNames = "android.chat.openai.com,openai.com,chatgpt.com,grok.com,nodejs.org,hubspot.com"
+const sniNames = "www.chess.com,android.chat.openai.com,openai.com,chatgpt.com,grok.com,nodejs.org,hubspot.com"
 
 // Tunnels are the ways the engine reaches the gateways, lightest first: with
 // another server name (sniNames) than the engine's own (www.cloudflare.com),
@@ -62,6 +62,7 @@ func (builtin) Tunnels() []struct {
 		Name      string
 		Args, Env []string
 	}{
+		{Name: "h3-stun", Args: []string{"--h3", "--opener", "stun"}, Env: []string{"AETHER_MASQUE_SNI=" + sniNames}},
 		{Name: "sni", Env: []string{"AETHER_MASQUE_SNI=" + sniNames}},
 		{Name: "plain"},
 		{Name: "fragment", Args: []string{"--fragment", "--fragment-size", "100-200", "--fragment-delay", "1-3"}, Env: []string{fragmentAtSNI}},
@@ -396,12 +397,10 @@ func (builtin) NetworkStart(dir, key string) string {
 	networks.Lock()
 	defer networks.Unlock()
 	way := readWays(dir)[key]
-	if way == "plain" {
-		// The engine's own name is no longer a way worth starting from:
-		// a network that worked with it starts from the first way, another
-		// name, which costs nothing and is what filters let through now
-		// (Tunnels). Started from "plain", a cut there would move on to the
-		// slow fragmenting ways before that one.
+	if way == "plain" || way == "sni" {
+		// HTTP/2 ways ("plain" and "sni") are blocked on networks that
+		// only pass HTTP/3 + STUN: start from the first way ("h3-stun")
+		// instead of getting stuck on HTTP/2 ways first.
 		way = ""
 	}
 	h := readHistory(dir, key)

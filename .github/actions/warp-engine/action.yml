@@ -22,19 +22,19 @@ runs:
     - shell: bash
       env:
         PLATFORMS: ${{ inputs.platforms }}
-        RELEASE: https://github.com/arman-org/Aether/releases/download/arman-v2.4.0-1
+        RELEASE: https://github.com/arman-org/Aether/releases/download/arman-v2.5.0-1
       run: |
         set -euo pipefail
         pinned() {
           case "$1" in
-            aether-android-arm64-v8a.tar.gz) echo abf96a03b09835538d934de05ce3eda42535f2b0a7441b8f99bc0ad7c854d934 ;;
-            aether-android-armeabi-v7a.tar.gz) echo 6c74401549f53b0772833d55dfd05f8a079ceb72ccf5c951aede10d9ae6bcddc ;;
-            aether-android-x86_64.tar.gz) echo b8aa6a0ab206b9f3d6c06a37cd1b7bdf2c1e597e7c30305ec5dcf11dc52fd6b0 ;;
-            aether-linux-arm64.tar.gz) echo c1694ebb41d4aca473a3a3679ca8706447372f198cec3604c0aaf620954d7de8 ;;
-            aether-linux-x86_64.tar.gz) echo 51df66f794f33f46b5e48b4938957e5cafd2b773f1c446c7147f2d0a7dcfa12b ;;
-            aether-macos-arm64.tar.gz) echo 8a0468cc52abd15d39a5b5b2b23e813e9b751eeba61874412f74860ce1807740 ;;
-            aether-macos-x86_64.tar.gz) echo 959e471960416628d1502446cb728aa00b471b933d924d41bcd6624ce4a6d54d ;;
-            aether-windows-x86_64.zip) echo d42beba0c14684b469ddb55dd7d79ec4b4dd93de6ad07f8120b5fc2565c881db ;;
+            aether-android-arm64-v8a.tar.gz) echo 376b27f4eff616f312827bd848e314033355d37e51b0d71e20a0d7296ff3067d ;;
+            aether-android-armeabi-v7a.tar.gz) echo 74343b384042dd58e24524d67ebb02eafd4a626760e0ae66a7649dcd90b72359 ;;
+            aether-android-x86_64.tar.gz) echo c103b80f72c9a88b607c3f614152ee8875ac1f84a1bebd9091d9448c6f00c896 ;;
+            aether-linux-arm64.tar.gz) echo b6802d6429ed3308ded62b2f1c5dfca53a48c320522377745dc30be52cd076d1 ;;
+            aether-linux-x86_64.tar.gz) echo 82538f20dd289c653dd25866d0f0a6e5bf188f577fec0b1e43ae51fd13a492b0 ;;
+            aether-macos-arm64.tar.gz) echo bcc57c2ad097bad48e8bb3d6bcb926595891f9cc22de95fd2a3c6da28fcddd40 ;;
+            aether-macos-x86_64.tar.gz) echo e33261a4673be24bb18dd7c9bbd723a420ecb8a42d7f5341bd1e6b226a70d197 ;;
+            aether-windows-x86_64.zip) echo 770760c8ecfda6bf8ec65a82f0f470d6962a093f94b19f0872556111fb798fd4 ;;
             *) echo "no pinned checksum for $1" >&2; return 1 ;;
           esac
         }

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -325,6 +326,16 @@ func (e *Engine) chooseSNI(ctx context.Context, dir string, w evasion.Tunnel) ([
 	}
 	network := e.networkKey()
 	names := sniOrder(rememberedSNI(dir, network), listedSNI(ctx, dir), own)
+	// H3 ways run over QUIC/UDP (not TCP/443), so skip the TCP H2 handshake
+	// probe and pass the ordered SNI list directly to Aether.
+	if slices.Contains(w.Args, "--h3") {
+		joined := strings.Join(names, ",")
+		first := ""
+		if len(names) > 0 {
+			first = names[0]
+		}
+		return withSNI(w.Env, joined), first, nil
+	}
 	start := time.Now()
 	name, err := pickSNI(ctx, sniGateway(opts), names)
 	if err != nil {
