@@ -37,7 +37,7 @@ const fragmentAtSNI = "AETHER_MASQUE_H2_FRAGMENT_SNI=1"
 // that cuts OpenAI's names, three of other kinds whose real tunnels were
 // held 30 s without a cut on a home line (2026-12-08 and 12-09; not yet
 // measured on Irancell): grok.com, nodejs.org, hubspot.com.
-const sniNames = "android.chat.openai.com,openai.com,chatgpt.com,grok.com,nodejs.org,hubspot.com"
+const sniNames = "www.chess.com,android.chat.openai.com,openai.com,chatgpt.com,grok.com,nodejs.org,hubspot.com"
 
 // Tunnels are the ways the engine reaches the gateways, lightest first: with
 // another server name (sniNames) than the engine's own (www.cloudflare.com),
@@ -63,6 +63,7 @@ func (builtin) Tunnels() []struct {
 		Args, Env []string
 	}{
 		{Name: "sni", Env: []string{"AETHER_MASQUE_SNI=" + sniNames}},
+		{Name: "h3-stun", Args: []string{"--h3", "--opener", "stun"}, Env: []string{"AETHER_MASQUE_SNI=" + sniNames}},
 		{Name: "plain"},
 		{Name: "fragment", Args: []string{"--fragment", "--fragment-size", "100-200", "--fragment-delay", "1-3"}, Env: []string{fragmentAtSNI}},
 		{Name: "fragment-fine", Args: []string{"--fragment"}, Env: []string{fragmentAtSNI}},

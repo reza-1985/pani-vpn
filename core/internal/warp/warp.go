@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -606,7 +607,16 @@ func (e *Engine) run(ctx context.Context, bin, dir, addr string, w evasion.Tunne
 	// servers tend to block QUIC too (on a home line in Iran, 2026-12-08,
 	// no HTTP/3 tunnel carried traffic on any gateway, port, or noise). The
 	// last gateway that worked is tried first.
-	args := append([]string{"--masque", e.options().transportArg(), "--bind", addr}, w.Args...)
+	opts := e.options()
+	args := []string{"--masque"}
+	if opts.Transport != "" || (!slices.Contains(w.Args, "--h3") && !slices.Contains(w.Args, "--h2")) {
+		args = append(args, opts.transportArg())
+	}
+	args = append(args, "--bind", addr)
+	args = append(args, w.Args...)
+	if opts.Transport == "h3" && !slices.Contains(args, "--opener") {
+		args = append(args, "--opener", "stun")
+	}
 	wayEnv, sni, err := e.chooseSNI(runCtx, dir, w)
 	e.sni.Store(&sni)
 	if err != nil {
