@@ -264,7 +264,11 @@ func (o Options) env() []string {
 	if o.MTU != 0 {
 		env = append(env, fmt.Sprintf("AETHER_MASQUE_MTU=%d", o.MTU))
 	}
-	env = append(env, Fingerprints[o.Fingerprint]...)
+	fp := o.Fingerprint
+	if fp == "" {
+		fp = "chrome"
+	}
+	env = append(env, Fingerprints[fp]...)
 	if o.Noize != "" && o.Transport == "h3" {
 		env = append(env, "AETHER_NOIZE="+o.Noize)
 	}

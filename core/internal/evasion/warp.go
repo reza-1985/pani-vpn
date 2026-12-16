@@ -62,8 +62,8 @@ func (builtin) Tunnels() []struct {
 		Name      string
 		Args, Env []string
 	}{
-		{Name: "sni", Env: []string{"AETHER_MASQUE_SNI=" + sniNames}},
 		{Name: "h3-stun", Args: []string{"--h3", "--opener", "stun"}, Env: []string{"AETHER_MASQUE_SNI=" + sniNames}},
+		{Name: "sni", Env: []string{"AETHER_MASQUE_SNI=" + sniNames}},
 		{Name: "plain"},
 		{Name: "fragment", Args: []string{"--fragment", "--fragment-size", "100-200", "--fragment-delay", "1-3"}, Env: []string{fragmentAtSNI}},
 		{Name: "fragment-fine", Args: []string{"--fragment"}, Env: []string{fragmentAtSNI}},

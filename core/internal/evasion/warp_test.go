@@ -271,11 +271,11 @@ func TestPrepare(t *testing.T) {
 // any fragmentation.
 func TestTunnels(t *testing.T) {
 	ways := (builtin{}).Tunnels()
-	if len(ways) < 4 || ways[0].Name != "sni" || len(ways[0].Args) != 0 || len(ways[0].Env) != 1 ||
-		ways[0].Env[0] != "AETHER_MASQUE_SNI="+sniNames || !strings.HasPrefix(sniNames, "www.chess.com,") {
+	if len(ways) < 4 || ways[0].Name != "h3-stun" || !slices.Contains(ways[0].Args, "--h3") || !slices.Contains(ways[0].Args, "--opener") {
 		t.Fatalf("%+v", ways)
 	}
-	if ways[1].Name != "h3-stun" || !slices.Contains(ways[1].Args, "--h3") || !slices.Contains(ways[1].Args, "--opener") {
+	if ways[1].Name != "sni" || len(ways[1].Args) != 0 || len(ways[1].Env) != 1 ||
+		ways[1].Env[0] != "AETHER_MASQUE_SNI="+sniNames || !strings.HasPrefix(sniNames, "www.chess.com,") {
 		t.Fatalf("%+v", ways[1])
 	}
 	if ways[2].Name != "plain" || len(ways[2].Args) != 0 || len(ways[2].Env) != 0 || ways[3].Name != "fragment" {
