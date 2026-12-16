@@ -264,11 +264,9 @@ func (o Options) env() []string {
 	if o.MTU != 0 {
 		env = append(env, fmt.Sprintf("AETHER_MASQUE_MTU=%d", o.MTU))
 	}
-	fp := o.Fingerprint
-	if fp == "" {
-		fp = "chrome"
+	if o.Fingerprint != "" {
+		env = append(env, Fingerprints[o.Fingerprint]...)
 	}
-	env = append(env, Fingerprints[fp]...)
 	if o.Noize != "" && o.Transport == "h3" {
 		env = append(env, "AETHER_NOIZE="+o.Noize)
 	}
@@ -617,7 +615,12 @@ func (e *Engine) run(ctx context.Context, bin, dir, addr string, w evasion.Tunne
 		args = append(args, opts.transportArg())
 	}
 	args = append(args, "--bind", addr)
-	args = append(args, w.Args...)
+	for _, a := range w.Args {
+		if a == "--h3" && slices.Contains(args, "--h3") {
+			continue
+		}
+		args = append(args, a)
+	}
 	if opts.Transport == "h3" && !slices.Contains(args, "--opener") {
 		args = append(args, "--opener", "stun")
 	}
@@ -631,7 +634,11 @@ func (e *Engine) run(ctx context.Context, bin, dir, addr string, w evasion.Tunne
 	cmd := exec.CommandContext(runCtx, bin, args...)
 	cmd.Dir = dir
 	// The settings made by hand last: they win over the way's own.
-	env := append(append(append([]string{}, engineTuning...), wayEnv...), e.options().env()...)
+	env := append(append([]string{}, engineTuning...), wayEnv...)
+	if opts.Fingerprint == "" {
+		env = append(env, Fingerprints["chrome"]...)
+	}
+	env = append(env, opts.env()...)
 	cmd.Env = engineEnv(bin, env...)
 	hideWindow(cmd)
 	out, err := cmd.StdoutPipe()

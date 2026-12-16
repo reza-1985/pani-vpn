@@ -397,12 +397,10 @@ func (builtin) NetworkStart(dir, key string) string {
 	networks.Lock()
 	defer networks.Unlock()
 	way := readWays(dir)[key]
-	if way == "plain" {
-		// The engine's own name is no longer a way worth starting from:
-		// a network that worked with it starts from the first way, another
-		// name, which costs nothing and is what filters let through now
-		// (Tunnels). Started from "plain", a cut there would move on to the
-		// slow fragmenting ways before that one.
+	if way == "plain" || way == "sni" {
+		// HTTP/2 ways ("plain" and "sni") are blocked on networks that
+		// only pass HTTP/3 + STUN: start from the first way ("h3-stun")
+		// instead of getting stuck on HTTP/2 ways first.
 		way = ""
 	}
 	h := readHistory(dir, key)

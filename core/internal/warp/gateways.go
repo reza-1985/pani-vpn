@@ -32,7 +32,7 @@ const (
 func (e *Engine) checkGateways(ctx context.Context, dir string, w evasion.Tunnel, sni string) {
 	opts := e.options()
 	network := e.networkKey()
-	if network == "" || opts.Endpoint != "" || opts.Transport == "h3" {
+	if network == "" || opts.Endpoint != "" || opts.Transport == "h3" || slices.Contains(w.Args, "--h3") {
 		// A gateway set by hand is used as it is; HTTP/3's handshakes are
 		// not TLS over TCP.
 		return
