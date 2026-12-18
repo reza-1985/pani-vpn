@@ -72,7 +72,8 @@ if [ -d "$SRC_DIR/luci" ]; then
     cp -f "$SRC_DIR/luci/acl-pani-vpn.json" /usr/share/rpcd/acl.d/luci-app-pani-vpn.json
     cp -f "$SRC_DIR/luci/rpcd-pani-vpn" /usr/libexec/rpcd/pani-vpn
     cp -f "$SRC_DIR/luci/index.js" /www/luci-static/resources/view/pani-vpn/index.js
-    chmod 0755 /usr/libexec/rpcd/pani-vpn
+    chmod 0755 /usr/libexec/rpcd/pani-vpn /www/luci-static/resources/view/pani-vpn
+    chmod 0644 /usr/share/luci/menu.d/luci-app-pani-vpn.json /usr/share/rpcd/acl.d/luci-app-pani-vpn.json /www/luci-static/resources/view/pani-vpn/index.js
     rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache/ 2>/dev/null || true
     /etc/init.d/rpcd restart 2>/dev/null || true
 fi

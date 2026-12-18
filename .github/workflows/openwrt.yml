@@ -150,6 +150,7 @@ jobs:
             sed 's/\r$//' "scripts/openwrt/luci/$f" > "$bundle/luci/$f"
           done
           chmod 0755 "$bundle/pani-vpn.init" "$bundle/install.sh" "$bundle/luci/rpcd-pani-vpn"
+          chmod 0644 "$bundle/luci/luci-app-pani-vpn.json" "$bundle/luci/acl-pani-vpn.json" "$bundle/luci/index.js"
           tar -czf "out/Pani-VPN-OpenWrt-${{ matrix.arch }}.tar.gz" -C dist "pani-vpn-openwrt-${{ matrix.arch }}"
           ls -lh "out/Pani-VPN-OpenWrt-${{ matrix.arch }}.tar.gz"
 
