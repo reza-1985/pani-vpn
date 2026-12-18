@@ -1,0 +1,36 @@
+#!/bin/sh
+
+case "$1" in
+	list)
+		echo '{ "status": {}, "start": {}, "stop": {}, "tun_on": {}, "tun_off": {} }'
+		;;
+	call)
+		case "$2" in
+			status)
+				running=false
+				pgrep -f "/opt/pani-vpn/pani-vpn-core" >/dev/null 2>&1 && running=true
+				tun_enabled=false
+				[ -f /etc/pani-vpn/openwrt.conf ] && grep -q '^ENABLE_TUN=1' /etc/pani-vpn/openwrt.conf && tun_enabled=true
+				tun_up=false
+				ip link show pani0 >/dev/null 2>&1 && tun_up=true
+				printf '{"running":%s,"tun_enabled":%s,"tun_up":%s,"dashboard_port":10820}\n' "$running" "$tun_enabled" "$tun_up"
+				;;
+			start)
+				/etc/init.d/pani-vpn start >/dev/null 2>&1
+				echo '{"ok":true}'
+				;;
+			stop)
+				/etc/init.d/pani-vpn stop >/dev/null 2>&1
+				echo '{"ok":true}'
+				;;
+			tun_on)
+				/etc/init.d/pani-vpn tun_on >/dev/null 2>&1
+				echo '{"ok":true}'
+				;;
+			tun_off)
+				/etc/init.d/pani-vpn tun_off >/dev/null 2>&1
+				echo '{"ok":true}'
+				;;
+		esac
+		;;
+esac

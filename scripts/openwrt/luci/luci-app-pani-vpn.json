@@ -1,0 +1,13 @@
+{
+	"admin/services/pani-vpn": {
+		"title": "Pani VPN",
+		"order": 35,
+		"action": {
+			"type": "view",
+			"path": "pani-vpn/index"
+		},
+		"depends": {
+			"acl": [ "luci-app-pani-vpn" ]
+		}
+	}
+}

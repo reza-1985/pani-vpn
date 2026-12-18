@@ -2,6 +2,11 @@ name: Build OpenWrt ARMv7
 
 on:
   workflow_dispatch:
+    inputs:
+      core_only:
+        description: Build only pani-vpn-core (fast ~30s)
+        type: boolean
+        default: false
   push:
     branches:
       - 'test/openwrt*'
@@ -15,8 +20,36 @@ env:
   OPENWRT_SDK_URL: https://downloads.openwrt.org/releases/25.12.5/targets/ipq40xx/chromium/openwrt-sdk-25.12.5-ipq40xx-chromium_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
 
 jobs:
+  openwrt-core-fast:
+    name: Build pani-vpn-core (linux/armv7 fast)
+    if: github.event_name == 'push' || inputs.core_only == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: Build pani-vpn-core (linux/armv7)
+        run: |
+          v="$(sed -n 's/^version:[[:space:]]*\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' app/pubspec.yaml)"
+          flags="-s -w -X github.com/armanlife/arman-vpn-client/core/internal/version.Current=$v"
+          cp app/assets/logo.png core/internal/service/web/logo.png
+          cp app/assets/logo.png core/internal/service/web/icon.png
+          mkdir -p out
+          (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
+            go build -trimpath -ldflags "$flags" \
+            -o ../out/pani-vpn-core ./cmd/arman-vpn-core)
+          ls -lh out/pani-vpn-core
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pani-vpn-core-armv7
+          path: out/pani-vpn-core
+          if-no-files-found: error
+
   openwrt-armv7:
     name: Build Pani VPN OpenWrt (arm_cortex-a7_neon-vfpv4)
+    if: github.event_name == 'workflow_dispatch' && inputs.core_only != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
