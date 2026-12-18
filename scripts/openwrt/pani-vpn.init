@@ -109,6 +109,9 @@ apply_tun_routes() {
     # mapdns (198.18.0.2:53) so ISP DNS poisoning is bypassed and pani-vpn-core
     # gets real hostnames. Also reject UDP/443 (QUIC) on pani0 so YouTube/Chrome
     # immediately uses TCP/443 instead of stalling on unsupported QUIC.
+    # On IPv6, reject LAN DNS (port 53) and non-LAN forwarding so clients cannot
+    # receive poisoned IPv6 addresses (e.g. 2001:4188:2:600:10:10:34:36) or
+    # bypass the IPv4-only pani0 tunnel.
     nft delete table ip "$NFT_TABLE" 2>/dev/null || true
     nft delete table inet "$NFT_TABLE" 2>/dev/null || true
     nft -f - <<EOF
@@ -121,6 +124,17 @@ table ip $NFT_TABLE {
     chain forward {
         type filter hook forward priority filter - 5; policy accept;
         iifname "$LAN_IF" oifname "$TUN_DEV" udp dport 443 reject
+    }
+}
+table inet $NFT_TABLE {
+    chain input {
+        type filter hook input priority filter - 5; policy accept;
+        iifname "$LAN_IF" meta nfproto ipv6 udp dport 53 reject
+        iifname "$LAN_IF" meta nfproto ipv6 tcp dport 53 reject
+    }
+    chain forward {
+        type filter hook forward priority filter - 5; policy accept;
+        iifname "$LAN_IF" meta nfproto ipv6 oifname != "$LAN_IF" reject
     }
 }
 EOF
