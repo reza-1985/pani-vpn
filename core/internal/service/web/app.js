@@ -1104,18 +1104,22 @@ async function removeAccount(account) {
 // ------------------------------------------------------------- locations
 
 async function loadLocations() {
-  const [data, settings] = await Promise.all([
+  const [data, settings, warpInfo] = await Promise.all([
     api("GET", "/api/locations"),
     state.settings ? Promise.resolve(state.settings) : api("GET", "/api/settings"),
+    api("GET", "/api/warp").catch(() => null),
   ]);
   state.settings = settings;
   state.locations = data.locations || [];
   state.pingedAt = validDate(data.pinged_at);
   state.firefoxVersion = data.firefox_version || "";
+  state.warpInfo = warpInfo;
   renderLocations();
 }
 
 function currentMode() {
+  const net = state.settings && state.settings.config.network ? state.settings.config.network : {};
+  if (net.warp_only) return { kind: "warp" };
   const proxy = state.settings ? state.settings.config.proxy : {};
   if (proxy.server) return { kind: "server", value: proxy.server };
   const country = (proxy.country || "").trim();
@@ -1131,8 +1135,11 @@ function renderLocations() {
   }
   const mode = currentMode();
   const running = state.status && state.status.proxy;
-  const currentCode = running ? (state.status.proxy.country_code || "").toUpperCase() : "";
+  const warpOnly = mode.kind === "warp";
+  const warpInfo = state.warpInfo || {};
+  const currentCode = running && !warpOnly ? (state.status.proxy.country_code || "").toUpperCase() : "";
   const titles = {
+    warp: ["Cloudflare WARP", "All connections go through Cloudflare WARP (Mozilla is skipped)."],
     recommended: ["Auto (recommended)", "Mozilla picks the server, as Firefox does by default."],
     fastest: ["Auto (fastest)", "The server with the lowest real delay is tested and chosen whenever the proxy starts."],
     server: [`Custom server ${mode.value}`, "Set in Settings."],
@@ -1143,6 +1150,8 @@ function renderLocations() {
   $("#mode-sub").textContent = sub + (running ? ` Now: ${placeName(state.status.proxy)}.` : "");
   $("#mode-recommended").classList.toggle("current", mode.kind === "recommended");
   $("#mode-fastest").classList.toggle("current", mode.kind === "fastest");
+  $("#mode-warp").classList.toggle("current", warpOnly);
+  $("#mode-warp").disabled = warpInfo.available === false;
 
   $("#serverlist-note").textContent = state.firefoxVersion ? `Server list as Firefox ${state.firefoxVersion} (the latest) sees it; updated automatically.` : "";
   $("#ping-note").textContent = state.pingedAt
@@ -1168,7 +1177,25 @@ function renderLocations() {
 
   const body = $("#location-table tbody");
   body.replaceChildren();
-  if (rows.length === 0) {
+  const showWarpRow = warpInfo.available !== false && (!query || "warp cloudflare".includes(query));
+  if (showWarpRow) {
+    const warpPlace = warpInfo.ready && (warpInfo.colo_city || warpInfo.colo)
+      ? `Cloudflare WARP · ${warpInfo.colo_city || warpInfo.colo}`
+      : "Cloudflare WARP (H3 + STUN)";
+    const warpLatency = warpInfo.latency
+      ? el("div", { class: "latency" }, el("span", { class: "latency-ms", text: warpInfo.latency }))
+      : el("span", { class: "muted small", text: warpOnly ? "connecting…" : "built-in" });
+    const warpAction = warpOnly
+      ? el("span", { class: "chip active", text: "Active" })
+      : button("Use", () => chooseWarp());
+    body.append(el("tr", { class: warpOnly ? "current" : "" },
+      el("td", {}, el("div", { class: "loc" }, flag(warpInfo.colo ? "CF" : "", true), el("div", { class: "loc-name", text: warpPlace }))),
+      el("td", { class: "hide-sm mono muted", text: warpInfo.gateway || "MASQUE H3+STUN" }),
+      el("td", {}, warpLatency),
+      el("td", { class: "actions-cell" }, warpAction),
+    ));
+  }
+  if (rows.length === 0 && !showWarpRow) {
     body.append(el("tr", {}, el("td", { colspan: "4", class: "muted", text: state.locations.length ? "No location matches." : "The server list is not loaded yet." })));
     return;
   }
@@ -1201,8 +1228,31 @@ function renderLocations() {
   }
 }
 
+async function chooseWarp() {
+  try {
+    const settings = state.settings || await api("GET", "/api/settings");
+    const config = structuredClone(settings.config);
+    config.network = config.network || {};
+    config.network.warp_enabled = true;
+    config.network.warp_always = false;
+    config.network.warp_only = true;
+    await api("PUT", "/api/settings", { config });
+    toast("Server set: Cloudflare WARP. Connecting…");
+    state.settings = null;
+    await loadLocations();
+    setTimeout(() => loadStatus().then(renderLocations).catch(reportError), 1500);
+  } catch (error) { reportError(error); }
+}
+
 async function chooseLocation(country, label) {
   try {
+    const settings = state.settings || await api("GET", "/api/settings");
+    if (settings.config && settings.config.network && settings.config.network.warp_only) {
+      const config = structuredClone(settings.config);
+      config.network.warp_only = false;
+      config.network.warp_enabled = true;
+      await api("PUT", "/api/settings", { config });
+    }
     await api("POST", "/api/location", { country });
     toast(`Server set: ${label}. The proxy restarts.`);
     state.settings = null;
@@ -1225,6 +1275,7 @@ $("#measure").addEventListener("click", async (event) => {
 
 $("#mode-recommended").addEventListener("click", () => chooseLocation("", "Auto (recommended)"));
 $("#mode-fastest").addEventListener("click", () => chooseLocation("fastest", "Auto (fastest)"));
+$("#mode-warp").addEventListener("click", () => chooseWarp());
 $("#location-search").addEventListener("input", () => renderLocations());
 for (const seg of document.querySelectorAll(".seg[data-sort]")) {
   seg.addEventListener("click", () => {
