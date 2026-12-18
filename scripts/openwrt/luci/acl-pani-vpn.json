@@ -1,6 +1,6 @@
 {
 	"luci-app-pani-vpn": {
-		"description": "Grant access to Pani VPN control and status",
+		"description": "Grant access to Pani VPN control, status, and updates",
 		"read": {
 			"ubus": {
 				"pani-vpn": [ "status" ]
@@ -8,7 +8,7 @@
 		},
 		"write": {
 			"ubus": {
-				"pani-vpn": [ "start", "stop", "tun_on", "tun_off" ]
+				"pani-vpn": [ "start", "stop", "tun_on", "tun_off", "update" ]
 			}
 		}
 	}

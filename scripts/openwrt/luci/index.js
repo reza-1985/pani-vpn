@@ -8,11 +8,12 @@ var callStart  = rpc.declare({ object: 'pani-vpn', method: 'start' });
 var callStop   = rpc.declare({ object: 'pani-vpn', method: 'stop' });
 var callTunOn  = rpc.declare({ object: 'pani-vpn', method: 'tun_on' });
 var callTunOff = rpc.declare({ object: 'pani-vpn', method: 'tun_off' });
+var callUpdate = rpc.declare({ object: 'pani-vpn', method: 'update' });
 
 return view.extend({
 	load: function() {
 		return callStatus().catch(function() {
-			return { running: false, tun_enabled: false, tun_up: false, dashboard_port: 10820 };
+			return { running: false, tun_enabled: false, tun_up: false, dashboard_port: 10820, version: '', arch: '' };
 		});
 	},
 
@@ -31,7 +32,12 @@ return view.extend({
 			ui.showModal(_('Pani VPN'), [
 				E('p', { 'class': 'spinning' }, label)
 			]);
-			fn().then(function() {
+			fn().then(function(res) {
+				if (res && res.ok === false) {
+					ui.hideModal();
+					ui.addNotification(null, E('p', res.error || 'Action failed'), 'error');
+					return;
+				}
 				window.setTimeout(function() {
 					ui.hideModal();
 					window.location.reload();
@@ -42,11 +48,14 @@ return view.extend({
 			});
 		};
 
+		var verLabel = st.version ? ('v' + st.version + (st.arch ? ' · ' + st.arch : '')) : '';
+
 		var controls = E('div', {
 			'style': 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;margin-bottom:12px;border-radius:10px;background:var(--background-color-medium,#1e293b);border:1px solid rgba(148,163,184,0.2);'
 		}, [
 			E('div', { 'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;' }, [
-				E('strong', { 'style': 'font-size:15px;margin-right:8px;' }, 'Pani VPN'),
+				E('strong', { 'style': 'font-size:15px;margin-right:6px;' }, 'Pani VPN'),
+				verLabel ? E('span', { 'style': 'font-size:12px;opacity:0.75;margin-right:8px;' }, verLabel) : '',
 				E('span', { 'style': badgeStyle(st.running) }, st.running ? 'Core: Running' : 'Core: Stopped'),
 				E('span', { 'style': badgeStyle(st.tun_enabled && st.tun_up) }, (st.tun_enabled && st.tun_up) ? 'LAN TUN: ON' : 'LAN TUN: OFF')
 			]),
@@ -63,6 +72,12 @@ return view.extend({
 						runAction(st.tun_enabled ? callTunOff : callTunOn, st.tun_enabled ? 'Disabling LAN TUN...' : 'Enabling LAN TUN...');
 					}
 				}, st.tun_enabled ? 'Disable LAN TUN' : 'Enable LAN TUN'),
+				E('button', {
+					'class': 'btn cbi-button-neutral',
+					'click': function() {
+						runAction(callUpdate, 'Downloading latest Pani VPN release from GitHub...');
+					}
+				}, 'Update'),
 				E('a', {
 					'class': 'btn cbi-button-action',
 					'href': dashUrl,

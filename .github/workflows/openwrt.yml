@@ -1,0 +1,172 @@
+name: Build OpenWrt
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_only:
+        description: Build only pani-vpn-core (fast ~30s)
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+      - 'test/openwrt*'
+
+permissions:
+  contents: write
+
+env:
+  AETHER_TAG: arman-v2.5.0-1
+  HEV_TUNNEL_VERSION: 2.21.0
+  OPENWRT_SDK_URL: https://downloads.openwrt.org/releases/25.12.5/targets/ipq40xx/chromium/openwrt-sdk-25.12.5-ipq40xx-chromium_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
+
+jobs:
+  openwrt-core-fast:
+    name: Build pani-vpn-core (linux/armv7 fast)
+    if: (startsWith(github.ref, 'refs/heads/test/openwrt') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && inputs.core_only == true)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: Build pani-vpn-core (linux/armv7)
+        run: |
+          v="$(sed -n 's/^version:[[:space:]]*\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' app/pubspec.yaml)"
+          flags="-s -w -X github.com/armanlife/arman-vpn-client/core/internal/version.Current=$v"
+          cp app/assets/logo.png core/internal/service/web/logo.png
+          cp app/assets/logo.png core/internal/service/web/icon.png
+          mkdir -p out
+          (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
+            go build -trimpath -ldflags "$flags" \
+            -o ../out/pani-vpn-core ./cmd/arman-vpn-core)
+          ls -lh out/pani-vpn-core
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pani-vpn-core-armv7
+          path: out/pani-vpn-core
+          if-no-files-found: error
+
+  openwrt-bundles:
+    name: Build Pani VPN OpenWrt (${{ matrix.arch }})
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.core_only != true)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: armv7
+            goarch: arm
+            goarm: '7'
+            hev_asset: hev-socks5-tunnel-linux-arm32v7hf
+            aether_source: build
+          - arch: arm64
+            goarch: arm64
+            goarm: ''
+            hev_asset: hev-socks5-tunnel-linux-arm64
+            aether_source: release
+            aether_archive: aether-linux-arm64.tar.gz
+          - arch: x86_64
+            goarch: amd64
+            goarm: ''
+            hev_asset: hev-socks5-tunnel-linux-x86_64
+            aether_source: release
+            aether_archive: aether-linux-x86_64.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Build pani-vpn-core (${{ matrix.arch }})
+        run: |
+          v="$(sed -n 's/^version:[[:space:]]*\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' app/pubspec.yaml)"
+          flags="-s -w -X github.com/armanlife/arman-vpn-client/core/internal/version.Current=$v"
+          cp app/assets/logo.png core/internal/service/web/logo.png
+          cp app/assets/logo.png core/internal/service/web/icon.png
+          mkdir -p "dist/pani-vpn-openwrt-${{ matrix.arch }}"
+          (cd core && CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.goarch }} GOARM=${{ matrix.goarm }} \
+            go build -trimpath -ldflags "$flags" \
+            -o "../dist/pani-vpn-openwrt-${{ matrix.arch }}/pani-vpn-core" ./cmd/arman-vpn-core)
+          file "dist/pani-vpn-openwrt-${{ matrix.arch }}/pani-vpn-core"
+
+      - name: Download hev-socks5-tunnel (${{ matrix.arch }})
+        run: |
+          curl -fsSL --retry 5 \
+            "https://github.com/heiher/hev-socks5-tunnel/releases/download/${HEV_TUNNEL_VERSION}/${{ matrix.hev_asset }}" \
+            -o "dist/pani-vpn-openwrt-${{ matrix.arch }}/hev-socks5-tunnel"
+          chmod +x "dist/pani-vpn-openwrt-${{ matrix.arch }}/hev-socks5-tunnel"
+
+      - name: Download prebuilt Aether (${{ matrix.arch }})
+        if: matrix.aether_source == 'release'
+        run: |
+          curl -fsSL --retry 5 \
+            "https://github.com/arman-org/Aether/releases/download/${AETHER_TAG}/${{ matrix.aether_archive }}" \
+            -o "$RUNNER_TEMP/aether.tar.gz"
+          tar -xzf "$RUNNER_TEMP/aether.tar.gz" -C "dist/pani-vpn-openwrt-${{ matrix.arch }}" aether
+          chmod +x "dist/pani-vpn-openwrt-${{ matrix.arch }}/aether"
+
+      - name: Install Rust and build dependencies (armv7)
+        if: matrix.aether_source == 'build'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd cmake clang libclang-dev
+          rustup target add armv7-unknown-linux-musleabihf
+
+      - name: Download OpenWrt 25.12.5 ipq40xx-chromium SDK (armv7)
+        if: matrix.aether_source == 'build'
+        run: |
+          mkdir -p "$RUNNER_TEMP/openwrt-sdk"
+          curl -fsSL --retry 5 "$OPENWRT_SDK_URL" -o "$RUNNER_TEMP/sdk.tar.zst"
+          tar --zstd -C "$RUNNER_TEMP/openwrt-sdk" --strip-components=1 -xf "$RUNNER_TEMP/sdk.tar.zst"
+
+      - name: Checkout Aether (${{ env.AETHER_TAG }})
+        if: matrix.aether_source == 'build'
+        uses: actions/checkout@v7
+        with:
+          repository: arman-org/Aether
+          ref: ${{ env.AETHER_TAG }}
+          path: aether-src
+
+      - name: Build Aether (armv7)
+        if: matrix.aether_source == 'build'
+        run: |
+          sed -i 's/\r$//' scripts/openwrt/build-aether-armv7.sh
+          sh scripts/openwrt/build-aether-armv7.sh \
+            aether-src \
+            "$RUNNER_TEMP/openwrt-sdk" \
+            "dist/pani-vpn-openwrt-${{ matrix.arch }}"
+
+      - name: Package OpenWrt bundle
+        run: |
+          bundle="dist/pani-vpn-openwrt-${{ matrix.arch }}"
+          mkdir -p "$bundle/luci" out
+          sed 's/\r$//' scripts/openwrt/pani-vpn.init > "$bundle/pani-vpn.init"
+          sed 's/\r$//' scripts/openwrt/install.sh > "$bundle/install.sh"
+          for f in luci-app-pani-vpn.json acl-pani-vpn.json rpcd-pani-vpn index.js; do
+            sed 's/\r$//' "scripts/openwrt/luci/$f" > "$bundle/luci/$f"
+          done
+          chmod 0755 "$bundle/pani-vpn.init" "$bundle/install.sh" "$bundle/luci/rpcd-pani-vpn"
+          tar -czf "out/Pani-VPN-OpenWrt-${{ matrix.arch }}.tar.gz" -C dist "pani-vpn-openwrt-${{ matrix.arch }}"
+          ls -lh "out/Pani-VPN-OpenWrt-${{ matrix.arch }}.tar.gz"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Pani-VPN-OpenWrt-${{ matrix.arch }}
+          path: out/Pani-VPN-OpenWrt-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+      - name: Publish to Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^version:[[:space:]]*\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' app/pubspec.yaml)"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            gh release upload "v$v" out/* --clobber
+          else
+            gh release create "v$v" out/* --title "v$v" --generate-notes || gh release upload "v$v" out/* --clobber
+          fi

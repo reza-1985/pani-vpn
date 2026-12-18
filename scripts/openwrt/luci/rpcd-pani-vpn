@@ -1,8 +1,19 @@
 #!/bin/sh
 
+REPO="reza-1985/pani-vpn"
+
+detect_arch() {
+	case "$(uname -m)" in
+		armv7l|armv7*) echo "armv7" ;;
+		aarch64|arm64) echo "arm64" ;;
+		x86_64|amd64)  echo "x86_64" ;;
+		*) echo "" ;;
+	esac
+}
+
 case "$1" in
 	list)
-		echo '{ "status": {}, "start": {}, "stop": {}, "tun_on": {}, "tun_off": {} }'
+		echo '{ "status": {}, "start": {}, "stop": {}, "tun_on": {}, "tun_off": {}, "update": {} }'
 		;;
 	call)
 		case "$2" in
@@ -13,7 +24,10 @@ case "$1" in
 				[ -f /etc/pani-vpn/openwrt.conf ] && grep -q '^ENABLE_TUN=1' /etc/pani-vpn/openwrt.conf && tun_enabled=true
 				tun_up=false
 				ip link show pani0 >/dev/null 2>&1 && tun_up=true
-				printf '{"running":%s,"tun_enabled":%s,"tun_up":%s,"dashboard_port":10820}\n' "$running" "$tun_enabled" "$tun_up"
+				ver=""
+				[ -x /opt/pani-vpn/pani-vpn-core ] && ver=$(/opt/pani-vpn/pani-vpn-core -version 2>/dev/null || true)
+				arch=$(detect_arch)
+				printf '{"running":%s,"tun_enabled":%s,"tun_up":%s,"dashboard_port":10820,"version":"%s","arch":"%s"}\n' "$running" "$tun_enabled" "$tun_up" "$ver" "$arch"
 				;;
 			start)
 				/etc/init.d/pani-vpn start >/dev/null 2>&1
@@ -30,6 +44,52 @@ case "$1" in
 			tun_off)
 				/etc/init.d/pani-vpn tun_off >/dev/null 2>&1
 				echo '{"ok":true}'
+				;;
+			update)
+				arch=$(detect_arch)
+				if [ -z "$arch" ]; then
+					echo '{"ok":false,"error":"Unsupported architecture"}'
+					exit 0
+				fi
+				tmp=$(mktemp -d)
+				archive="Pani-VPN-OpenWrt-${arch}.tar.gz"
+				url="https://github.com/${REPO}/releases/latest/download/${archive}"
+				ok=0
+				if command -v curl >/dev/null 2>&1 && curl -fsSL "$url" -o "$tmp/$archive"; then
+					ok=1
+				elif command -v wget >/dev/null 2>&1 && wget -qO "$tmp/$archive" "$url"; then
+					ok=1
+				fi
+				if [ "$ok" -ne 1 ]; then
+					rm -rf "$tmp"
+					echo '{"ok":false,"error":"Download failed"}'
+					exit 0
+				fi
+				tar -xzf "$tmp/$archive" -C "$tmp" >/dev/null 2>&1
+				src=$(find "$tmp" -maxdepth 2 -name "pani-vpn-core" -exec dirname {} \; | head -n 1)
+				if [ -z "$src" ]; then
+					rm -rf "$tmp"
+					echo '{"ok":false,"error":"Invalid archive"}'
+					exit 0
+				fi
+				/etc/init.d/pani-vpn stop >/dev/null 2>&1 || true
+				cp -f "$src/pani-vpn-core" /opt/pani-vpn/pani-vpn-core
+				[ -f "$src/aether" ] && cp -f "$src/aether" /opt/pani-vpn/aether
+				[ -f "$src/hev-socks5-tunnel" ] && cp -f "$src/hev-socks5-tunnel" /opt/pani-vpn/hev-socks5-tunnel
+				[ -f "$src/pani-vpn.init" ] && cp -f "$src/pani-vpn.init" /etc/init.d/pani-vpn
+				chmod 0755 /opt/pani-vpn/pani-vpn-core /opt/pani-vpn/aether /opt/pani-vpn/hev-socks5-tunnel /etc/init.d/pani-vpn
+				if [ -d "$src/luci" ]; then
+					cp -f "$src/luci/luci-app-pani-vpn.json" /usr/share/luci/menu.d/luci-app-pani-vpn.json
+					cp -f "$src/luci/acl-pani-vpn.json" /usr/share/rpcd/acl.d/luci-app-pani-vpn.json
+					cp -f "$src/luci/rpcd-pani-vpn" /usr/libexec/rpcd/pani-vpn
+					cp -f "$src/luci/index.js" /www/luci-static/resources/view/pani-vpn/index.js
+					chmod 0755 /usr/libexec/rpcd/pani-vpn
+					rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache/ 2>/dev/null || true
+				fi
+				rm -rf "$tmp"
+				/etc/init.d/pani-vpn start >/dev/null 2>&1
+				ver=$(/opt/pani-vpn/pani-vpn-core -version 2>/dev/null || true)
+				printf '{"ok":true,"version":"%s"}\n' "$ver"
 				;;
 		esac
 		;;
