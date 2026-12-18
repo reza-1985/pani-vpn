@@ -3,12 +3,13 @@
 'require rpc';
 'require ui';
 
-var callStatus = rpc.declare({ object: 'pani-vpn', method: 'status' });
-var callStart  = rpc.declare({ object: 'pani-vpn', method: 'start' });
-var callStop   = rpc.declare({ object: 'pani-vpn', method: 'stop' });
-var callTunOn  = rpc.declare({ object: 'pani-vpn', method: 'tun_on' });
-var callTunOff = rpc.declare({ object: 'pani-vpn', method: 'tun_off' });
-var callUpdate = rpc.declare({ object: 'pani-vpn', method: 'update' });
+var callStatus      = rpc.declare({ object: 'pani-vpn', method: 'status' });
+var callCheckUpdate = rpc.declare({ object: 'pani-vpn', method: 'check_update' });
+var callStart       = rpc.declare({ object: 'pani-vpn', method: 'start' });
+var callStop        = rpc.declare({ object: 'pani-vpn', method: 'stop' });
+var callTunOn       = rpc.declare({ object: 'pani-vpn', method: 'tun_on' });
+var callTunOff      = rpc.declare({ object: 'pani-vpn', method: 'tun_off' });
+var callUpdate      = rpc.declare({ object: 'pani-vpn', method: 'update' });
 
 return view.extend({
 	load: function() {
@@ -48,6 +49,50 @@ return view.extend({
 			});
 		};
 
+		var checkAndPromptUpdate = function() {
+			ui.showModal(_('Pani VPN Update'), [
+				E('p', { 'class': 'spinning' }, 'Checking for updates...')
+			]);
+			callCheckUpdate().then(function(res) {
+				if (!res || res.ok === false) {
+					ui.hideModal();
+					ui.addNotification(null, E('p', (res && res.error) ? res.error : 'Could not check for updates.'), 'error');
+					return;
+				}
+				if (res.up_to_date) {
+					ui.showModal(_('Pani VPN Update'), [
+						E('p', {}, 'You are already on the latest version (v' + res.current + ').'),
+						E('div', { 'class': 'right' }, [
+							E('button', {
+								'class': 'btn cbi-button-positive',
+								'click': ui.hideModal
+							}, 'OK')
+						])
+					]);
+					return;
+				}
+				ui.showModal(_('Pani VPN Update'), [
+					E('p', {}, 'A new version is available: v' + res.latest + ' (installed: v' + (res.current || '?') + ').'),
+					E('p', { 'style': 'opacity:0.8;' }, 'Your accounts and settings in /etc/pani-vpn will be preserved.'),
+					E('div', { 'class': 'right', 'style': 'display:flex;justify-content:flex-end;gap:8px;' }, [
+						E('button', {
+							'class': 'btn',
+							'click': ui.hideModal
+						}, 'Cancel'),
+						E('button', {
+							'class': 'btn cbi-button-positive',
+							'click': function() {
+								runAction(callUpdate, 'Downloading and installing v' + res.latest + '...');
+							}
+						}, 'Update Now')
+					])
+				]);
+			}).catch(function(err) {
+				ui.hideModal();
+				ui.addNotification(null, E('p', String(err)), 'error');
+			});
+		};
+
 		var verLabel = st.version ? ('v' + st.version + (st.arch ? ' · ' + st.arch : '')) : '';
 
 		var controls = E('div', {
@@ -74,9 +119,7 @@ return view.extend({
 				}, st.tun_enabled ? 'Disable LAN TUN' : 'Enable LAN TUN'),
 				E('button', {
 					'class': 'btn cbi-button-neutral',
-					'click': function() {
-						runAction(callUpdate, 'Downloading latest Pani VPN release from GitHub...');
-					}
+					'click': checkAndPromptUpdate
 				}, 'Update'),
 				E('a', {
 					'class': 'btn cbi-button-action',

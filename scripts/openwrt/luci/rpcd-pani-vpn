@@ -1,6 +1,7 @@
 #!/bin/sh
 
 REPO="reza-1985/pani-vpn"
+MANIFEST_URL="https://raw.githubusercontent.com/${REPO}/main/.github/updates.json"
 
 detect_arch() {
 	case "$(uname -m)" in
@@ -11,9 +12,17 @@ detect_arch() {
 	esac
 }
 
+fetch_text() {
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL --max-time 8 "$1" 2>/dev/null
+	elif command -v wget >/dev/null 2>&1; then
+		wget -qO- -T 8 "$1" 2>/dev/null
+	fi
+}
+
 case "$1" in
 	list)
-		echo '{ "status": {}, "start": {}, "stop": {}, "tun_on": {}, "tun_off": {}, "update": {} }'
+		echo '{ "status": {}, "check_update": {}, "start": {}, "stop": {}, "tun_on": {}, "tun_off": {}, "update": {} }'
 		;;
 	call)
 		case "$2" in
@@ -28,6 +37,22 @@ case "$1" in
 				[ -x /opt/pani-vpn/pani-vpn-core ] && ver=$(/opt/pani-vpn/pani-vpn-core -version 2>/dev/null || true)
 				arch=$(detect_arch)
 				printf '{"running":%s,"tun_enabled":%s,"tun_up":%s,"dashboard_port":10820,"version":"%s","arch":"%s"}\n' "$running" "$tun_enabled" "$tun_up" "$ver" "$arch"
+				;;
+			check_update)
+				ver=""
+				[ -x /opt/pani-vpn/pani-vpn-core ] && ver=$(/opt/pani-vpn/pani-vpn-core -version 2>/dev/null || true)
+				json=$(fetch_text "$MANIFEST_URL" || true)
+				latest=$(printf '%s' "$json" | sed -n 's/.*"openwrt"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+				if [ -z "$latest" ]; then
+					latest=$(printf '%s' "$json" | sed -n 's/.*"android"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+				fi
+				if [ -z "$latest" ]; then
+					echo '{"ok":false,"error":"Could not check for updates"}'
+					exit 0
+				fi
+				up_to_date=false
+				[ "$ver" = "$latest" ] && up_to_date=true
+				printf '{"ok":true,"current":"%s","latest":"%s","up_to_date":%s}\n' "$ver" "$latest" "$up_to_date"
 				;;
 			start)
 				/etc/init.d/pani-vpn start >/dev/null 2>&1
