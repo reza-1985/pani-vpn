@@ -68,7 +68,7 @@ return view.extend({
 					'href': dashUrl,
 					'target': '_blank',
 					'rel': 'noopener'
-				}, 'Open Fullscreen ↗')
+				}, 'Open Fullscreen')
 			])
 		]);
 

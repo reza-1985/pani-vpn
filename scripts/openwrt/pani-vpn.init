@@ -28,6 +28,7 @@ load_conf() {
 cleanup_tun_net() {
     ip rule del iif "$LAN_IF" lookup "$RT_TABLE" pref 200 2>/dev/null || true
     ip route flush table "$RT_TABLE" 2>/dev/null || true
+    nft delete table ip "$NFT_TABLE" 2>/dev/null || true
     nft delete table inet "$NFT_TABLE" 2>/dev/null || true
     # Remove any rules we inserted into OpenWrt's fw4 forward chain
     for h in $(nft -a list chain inet fw4 forward 2>/dev/null | sed -n 's/.*comment "pani-vpn-tun" # handle \([0-9]*\).*/\1/p'); do
@@ -102,16 +103,22 @@ apply_tun_routes() {
     nft insert rule inet fw4 forward iifname "$TUN_DEV" oifname "$LAN_IF" ct state established,related accept comment \"pani-vpn-tun\" 2>/dev/null || true
     nft insert rule inet fw4 forward iifname "$LAN_IF" oifname "$TUN_DEV" accept comment \"pani-vpn-tun\" 2>/dev/null || true
 
-    # Redirect all LAN DNS queries (UDP/TCP 53) to hev-socks5-tunnel's mapdns
-    # (198.18.0.2:53) so ISP DNS poisoning is bypassed and pani-vpn-core gets
-    # real hostnames for Iran routing rules.
+    # Redirect all LAN IPv4 DNS queries (UDP/TCP 53) to hev-socks5-tunnel's
+    # mapdns (198.18.0.2:53) so ISP DNS poisoning is bypassed and pani-vpn-core
+    # gets real hostnames. Also reject UDP/443 (QUIC) on pani0 so YouTube/Chrome
+    # immediately uses TCP/443 instead of stalling on unsupported QUIC.
+    nft delete table ip "$NFT_TABLE" 2>/dev/null || true
     nft delete table inet "$NFT_TABLE" 2>/dev/null || true
     nft -f - <<EOF
-table inet $NFT_TABLE {
+table ip $NFT_TABLE {
     chain prerouting {
         type nat hook prerouting priority dstnat - 5; policy accept;
-        iifname "$LAN_IF" udp dport 53 dnat ip to 198.18.0.2:53
-        iifname "$LAN_IF" tcp dport 53 dnat ip to 198.18.0.2:53
+        iifname "$LAN_IF" udp dport 53 dnat to 198.18.0.2:53
+        iifname "$LAN_IF" tcp dport 53 dnat to 198.18.0.2:53
+    }
+    chain forward {
+        type filter hook forward priority filter - 5; policy accept;
+        iifname "$LAN_IF" oifname "$TUN_DEV" udp dport 443 reject
     }
 }
 EOF
