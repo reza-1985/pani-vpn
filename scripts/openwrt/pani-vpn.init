@@ -27,6 +27,7 @@ load_conf() {
 
 cleanup_tun_net() {
     ip rule del iif "$LAN_IF" lookup "$RT_TABLE" pref 200 2>/dev/null || true
+    ip route del 198.18.0.0/15 dev "$TUN_DEV" 2>/dev/null || true
     ip route flush table "$RT_TABLE" 2>/dev/null || true
     nft delete table ip "$NFT_TABLE" 2>/dev/null || true
     nft delete table inet "$NFT_TABLE" 2>/dev/null || true
@@ -92,6 +93,7 @@ apply_tun_routes() {
     done
     # Keep router's own local addresses in local table (main lookup priority is below local)
     ip route replace default dev "$TUN_DEV" table "$RT_TABLE"
+    ip route replace 198.18.0.0/15 dev "$TUN_DEV" 2>/dev/null || true
     ip rule add iif "$LAN_IF" lookup "$RT_TABLE" pref 200 2>/dev/null || true
 
     # Allow forwarding between $LAN_IF and $TUN_DEV inside OpenWrt's fw4 forward chain
