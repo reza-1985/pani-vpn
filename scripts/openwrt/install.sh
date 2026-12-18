@@ -10,10 +10,11 @@ mkdir -p "$APP_DIR" "$DATA_DIR"
 
 /etc/init.d/pani-vpn stop 2>/dev/null || true
 
-install -m 0755 "$SRC_DIR/pani-vpn-core" "$APP_DIR/pani-vpn-core"
-install -m 0755 "$SRC_DIR/aether" "$APP_DIR/aether"
-install -m 0755 "$SRC_DIR/hev-socks5-tunnel" "$APP_DIR/hev-socks5-tunnel"
-install -m 0755 "$SRC_DIR/pani-vpn.init" /etc/init.d/pani-vpn
+cp -f "$SRC_DIR/pani-vpn-core" "$APP_DIR/pani-vpn-core"
+cp -f "$SRC_DIR/aether" "$APP_DIR/aether"
+cp -f "$SRC_DIR/hev-socks5-tunnel" "$APP_DIR/hev-socks5-tunnel"
+cp -f "$SRC_DIR/pani-vpn.init" /etc/init.d/pani-vpn
+chmod 0755 "$APP_DIR/pani-vpn-core" "$APP_DIR/aether" "$APP_DIR/hev-socks5-tunnel" /etc/init.d/pani-vpn
 
 if [ ! -f "$DATA_DIR/openwrt.conf" ]; then
     cat > "$DATA_DIR/openwrt.conf" <<'EOF'
