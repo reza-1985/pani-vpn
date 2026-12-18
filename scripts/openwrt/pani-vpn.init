@@ -129,6 +129,7 @@ table ip $NFT_TABLE {
     chain forward {
         type filter hook forward priority filter - 5; policy accept;
         iifname "$LAN_IF" oifname "$TUN_DEV" udp dport 443 reject
+        iifname "$LAN_IF" oifname "$TUN_DEV" tcp dport != { 80, 443, 8080, 8443 } reject with tcp reset
     }
 }
 table inet $NFT_TABLE {
