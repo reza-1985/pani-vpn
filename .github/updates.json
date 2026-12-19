@@ -1,7 +1,7 @@
 {
-  "android": "1.0.31",
+  "android": "1.0.32",
   "linux": "1.0.19",
-  "macos": "1.0.31",
-  "openwrt": "1.0.31",
-  "windows": "1.0.31"
+  "macos": "1.0.32",
+  "openwrt": "1.0.32",
+  "windows": "1.0.32"
 }
