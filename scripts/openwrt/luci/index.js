@@ -93,7 +93,7 @@ return view.extend({
 			});
 		};
 
-		var verLabel = st.version ? ('v' + st.version + (st.arch ? ' · ' + st.arch : '')) : '';
+		var verLabel = st.version ? ('v' + st.version + (st.arch ? ' (' + st.arch + ')' : '')) : '';
 
 		var controls = E('div', {
 			'style': 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;margin-bottom:12px;border-radius:10px;background:var(--background-color-medium,#1e293b);border:1px solid rgba(148,163,184,0.2);'
