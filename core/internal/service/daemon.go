@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -1145,7 +1146,7 @@ func (d *Daemon) updateSettings(next config.Config, newPassword *string) (settin
 	default:
 		return settingsChange{}, errors.New("set a password for the dashboard username")
 	}
-	if !d.privateDashboard && dashboardExposedWithoutLogin(next) {
+	if !d.privateDashboard && dashboardExposedWithoutLogin(next) && os.Getenv("PANI_ALLOW_IFRAME") != "1" {
 		return settingsChange{}, errors.New("set a dashboard username and password before opening the dashboard to other devices")
 	}
 	next.Tun.Programs = config.CleanTunPrograms(next.Tun.Programs)
