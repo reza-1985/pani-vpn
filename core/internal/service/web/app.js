@@ -414,6 +414,7 @@ function translateStaticUi(lang) {
     ".brand-sub, .nav-item span, .card-head h2, .card-head h3, .btn span, button.btn:not(.icon):not(.lang-toggle), label.field > span, .login-card h1, .login-card p.muted, #qs-dialog h2, #qs-dialog p"
   );
   for (const node of nodes) {
+    if (node.children.length > 0) continue;
     if (!node.dataset.enText) {
       const raw = node.textContent.trim();
       if (raw) node.dataset.enText = raw;
@@ -433,7 +434,10 @@ function applyLang(lang) {
   document.documentElement.lang = isFa ? "fa" : "en";
   document.documentElement.dir = isFa ? "rtl" : "ltr";
   const btn = $("#lang-toggle");
-  if (btn) btn.textContent = isFa ? "EN" : "فارسی";
+  if (btn) {
+    btn.textContent = isFa ? "EN" : "فارسی";
+    btn.hidden = window.self !== window.top;
+  }
   translateStaticUi(lang);
   const pages = isFa ? PAGES_FA : PAGES;
   if (pages[state.view]) {
@@ -447,7 +451,16 @@ function applyLang(lang) {
 
 function initLang() {
   let lang = null;
-  try { lang = localStorage.getItem("fvpn-lang"); } catch { /* storage unavailable */ }
+  try {
+    const qp = new URLSearchParams(window.location.search).get("lang");
+    if (qp === "fa" || qp === "en") {
+      lang = qp;
+      localStorage.setItem("fvpn-lang", qp);
+    }
+  } catch { /* ignore */ }
+  if (!lang) {
+    try { lang = localStorage.getItem("fvpn-lang"); } catch { /* storage unavailable */ }
+  }
   if (lang !== "fa" && lang !== "en") {
     lang = (navigator.language && navigator.language.startsWith("fa")) ? "fa" : "en";
   }
@@ -682,7 +695,12 @@ function renderStatus() {
   else if (s.warp && s.warp.active) chips.append(el("span", { class: "chip ok", title: "Connections to Mozilla go through WARP" }, icon("cloud"), "Through WARP"));
   renderQuickSwitch(s);
   $("#run-test").disabled = phase !== "running" || state.testing;
-  $("#power span").textContent = phase === "off" ? "Turn on" : "Turn off";
+  const powerSpan = $("#power span");
+  if (powerSpan) {
+    const enLabel = phase === "off" ? "Turn on" : "Turn off";
+    powerSpan.dataset.enText = enLabel;
+    powerSpan.textContent = currentLang() === "fa" ? (FA_TEXT[enLabel] || enLabel) : enLabel;
+  }
   $("#power").classList.toggle("primary", phase === "off");
   $("#restart-proxy").disabled = phase === "off";
 

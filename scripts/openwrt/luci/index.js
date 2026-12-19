@@ -15,19 +15,19 @@ var callUpdate      = rpc.declare({ object: 'pani-vpn', method: 'update' });
 
 var I18N = {
 	en: {
-		coreOn: 'Running',
-		coreOff: 'Stopped',
+		coreOn: 'Core: Running',
+		coreOff: 'Core: Stopped',
 		lanTun: 'LAN TUN',
 		lanTunTip: 'Route all LAN devices through VPN',
 		routerVpn: 'Router VPN',
 		routerVpnTip: 'Also route router\u2019s own traffic through VPN',
-		turnOffCore: 'Turn Off',
-		turnOnCore: 'Turn On',
+		turnOffCore: 'Turn Off Core',
+		turnOnCore: 'Turn On Core',
 		update: 'Update',
 		fullscreen: 'Fullscreen',
 		langBtn: 'فارسی',
-		stopping: 'Stopping Pani VPN...',
-		starting: 'Starting Pani VPN...',
+		stopping: 'Stopping Pani VPN Core...',
+		starting: 'Starting Pani VPN Core...',
 		enablingTun: 'Enabling LAN TUN...',
 		disablingTun: 'Disabling LAN TUN...',
 		enablingRouter: 'Enabling Router VPN...',
@@ -45,14 +45,14 @@ var I18N = {
 		httpsWarn: 'LuCI is open over HTTPS, so browsers block embedded HTTP iframes. Open LuCI via HTTP or click below:'
 	},
 	fa: {
-		coreOn: 'فعال',
-		coreOff: 'متوقف',
+		coreOn: 'هسته: فعال',
+		coreOff: 'هسته: متوقف',
 		lanTun: 'تونل کل شبکه (LAN)',
 		lanTunTip: 'عبور ترافیک تمام دستگاه‌های شبکه از VPN',
 		routerVpn: 'تونل خود روتر',
 		routerVpnTip: 'عبور ترافیک خروجی خود روتر از VPN',
-		turnOffCore: 'توقف هسته',
-		turnOnCore: 'شروع هسته',
+		turnOffCore: 'خاموش کردن هسته',
+		turnOnCore: 'روشن کردن هسته',
 		update: 'به‌روزرسانی',
 		fullscreen: 'تمام‌صفحه',
 		langBtn: 'EN',
@@ -97,7 +97,7 @@ return view.extend({
 		var isRtl = (lang === 'fa');
 		var host = window.location.hostname || '192.168.20.1';
 		var port = (st && st.dashboard_port) ? st.dashboard_port : 10820;
-		var dashUrl = 'http://' + host + ':' + port + '/app/';
+		var dashUrl = 'http://' + host + ':' + port + '/app/?lang=' + lang;
 		var isHttps = window.location.protocol === 'https:';
 
 		var badgeStyle = function(ok) {
