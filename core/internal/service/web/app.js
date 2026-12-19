@@ -349,6 +349,117 @@ function flag(code, recommended = false) {
 
 // ------------------------------------------------------------- theming
 
+const PAGES_FA = {
+  overview: ["نمای کلی", ""],
+  locations: ["سرورها", "سرورهای خروجی موزیلا"],
+  accounts: ["اکانت‌ها", "اکانت‌های فایرفاکس در چرخش"],
+  logs: ["گزارش‌ها", "گزارش زنده سرویس"],
+  settings: ["تنظیمات", "ذخیره‌شده در config.json"],
+  help: ["راهنما", "امکانات و محدودیت‌های پراکسی"],
+};
+
+const FA_TEXT = {
+  "Proxy console": "کنسول پراکسی",
+  "Overview": "نمای کلی",
+  "Servers": "سرورها",
+  "Accounts": "اکانت‌ها",
+  "Logs": "گزارش‌ها",
+  "Settings": "تنظیمات",
+  "Help": "راهنما",
+  "Test connection": "تست اتصال",
+  "Restart": "راه‌اندازی مجدد",
+  "Turn off": "خاموش کردن",
+  "Turn on": "روشن کردن",
+  "Quick switch": "سوئیچ سریع",
+  "Customize": "شخصی‌سازی",
+  "Exit server": "سرور خروجی",
+  "Routing": "مسیریابی",
+  "Use routing": "استفاده از مسیریابی",
+  "Block ads": "مسدودسازی تبلیغات",
+  "Protocol": "پروتکل",
+  "Throughput": "سرعت لحظه‌ای",
+  "Traffic": "حجم مصرفی",
+  "Uptime": "مدت فعالیت",
+  "Active account": "اکانت فعال",
+  "Latency": "پینگ",
+  "Listeners": "پورت‌های شنود",
+  "Add account": "افزودن اکانت",
+  "Ping all": "پینگ همه",
+  "Search": "جستجو",
+  "Clear": "پاک کردن",
+  "Save": "ذخیره",
+  "Cancel": "انصراف",
+  "Apply": "اعمال",
+  "Sign in": "ورود",
+  "Sign in to the proxy console.": "برای ورود به کنسول پراکسی مشخصات را وارد کنید.",
+  "Username": "نام کاربری",
+  "Password": "رمز عبور",
+  "General": "عمومی",
+  "Connection": "اتصال",
+  "WARP": "وارپ (WARP)",
+  "Relay server": "سرور رله",
+  "TLS fragmentation": "قطعه‌بندی TLS",
+  "Dashboard": "داشبورد",
+  "Choose Quick Switch servers": "انتخاب سرورهای سوئیچ سریع",
+  "Select up to 6 locations to pin on your Overview page.": "حداکثر ۶ کشور را برای نمایش در نمای کلی انتخاب کنید.",
+};
+
+function currentLang() {
+  return document.documentElement.lang === "fa" ? "fa" : "en";
+}
+
+function translateStaticUi(lang) {
+  const isFa = lang === "fa";
+  const nodes = document.querySelectorAll(
+    ".brand-sub, .nav-item span, .card-head h2, .card-head h3, .btn span, button.btn:not(.icon):not(.lang-toggle), label.field > span, .login-card h1, .login-card p.muted, #qs-dialog h2, #qs-dialog p"
+  );
+  for (const node of nodes) {
+    if (!node.dataset.enText) {
+      const raw = node.textContent.trim();
+      if (raw) node.dataset.enText = raw;
+    }
+    const en = node.dataset.enText;
+    if (!en) continue;
+    if (isFa && FA_TEXT[en]) {
+      node.textContent = FA_TEXT[en];
+    } else if (!isFa) {
+      node.textContent = en;
+    }
+  }
+}
+
+function applyLang(lang) {
+  const isFa = lang === "fa";
+  document.documentElement.lang = isFa ? "fa" : "en";
+  document.documentElement.dir = isFa ? "rtl" : "ltr";
+  const btn = $("#lang-toggle");
+  if (btn) btn.textContent = isFa ? "EN" : "فارسی";
+  translateStaticUi(lang);
+  const pages = isFa ? PAGES_FA : PAGES;
+  if (pages[state.view]) {
+    const [title, sub] = pages[state.view];
+    $("#page-title").textContent = title;
+    $("#page-sub").textContent = sub;
+    $("#page-sub").hidden = !sub;
+    document.title = `${title} · Pani VPN`;
+  }
+}
+
+function initLang() {
+  let lang = null;
+  try { lang = localStorage.getItem("fvpn-lang"); } catch { /* storage unavailable */ }
+  if (lang !== "fa" && lang !== "en") {
+    lang = (navigator.language && navigator.language.startsWith("fa")) ? "fa" : "en";
+  }
+  applyLang(lang);
+}
+
+$("#lang-toggle").addEventListener("click", () => {
+  const next = currentLang() === "fa" ? "en" : "fa";
+  applyLang(next);
+  try { localStorage.setItem("fvpn-lang", next); } catch { /* storage unavailable */ }
+});
+
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   $("#theme-toggle").replaceChildren(icon(theme === "dark" ? "sun" : "moon"));
@@ -377,7 +488,8 @@ function showView(name) {
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   for (const item of document.querySelectorAll(".nav-item")) item.classList.toggle("active", item.dataset.view === name);
   for (const view of document.querySelectorAll(".view")) view.hidden = view.id !== "view-" + name;
-  const [title, sub] = PAGES[name];
+  const pages = currentLang() === "fa" ? PAGES_FA : PAGES;
+  const [title, sub] = pages[name];
   $("#page-title").textContent = title;
   $("#page-sub").textContent = sub;
   $("#page-sub").hidden = !sub;
@@ -2361,12 +2473,13 @@ narrow.addEventListener("change", () => { if (!narrow.matches) setNavOpen(false)
 // the page header otherwise; moving them keeps their handlers.
 function placeHeadButtons() {
   const target = narrow.matches ? $("#bar-actions") : $("#head-actions");
-  target.append($("#theme-toggle"), $("#logout"));
+  target.append($("#lang-toggle"), $("#theme-toggle"), $("#logout"));
 }
 narrow.addEventListener("change", placeHeadButtons);
 placeHeadButtons();
 
 initTheme();
+initLang();
 setupSecrets();
 for (const item of document.querySelectorAll(".nav-item")) {
   item.addEventListener("click", () => {

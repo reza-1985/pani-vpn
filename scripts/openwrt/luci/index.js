@@ -13,6 +13,77 @@ var callRouterOn    = rpc.declare({ object: 'pani-vpn', method: 'router_on' });
 var callRouterOff   = rpc.declare({ object: 'pani-vpn', method: 'router_off' });
 var callUpdate      = rpc.declare({ object: 'pani-vpn', method: 'update' });
 
+var I18N = {
+	en: {
+		coreOn: 'Running',
+		coreOff: 'Stopped',
+		lanTun: 'LAN TUN',
+		lanTunTip: 'Route all LAN devices through VPN',
+		routerVpn: 'Router VPN',
+		routerVpnTip: 'Also route router\u2019s own traffic through VPN',
+		turnOffCore: 'Turn Off',
+		turnOnCore: 'Turn On',
+		update: 'Update',
+		fullscreen: 'Fullscreen',
+		langBtn: 'فارسی',
+		stopping: 'Stopping Pani VPN...',
+		starting: 'Starting Pani VPN...',
+		enablingTun: 'Enabling LAN TUN...',
+		disablingTun: 'Disabling LAN TUN...',
+		enablingRouter: 'Enabling Router VPN...',
+		disablingRouter: 'Disabling Router VPN...',
+		checkingUpdate: 'Checking for updates...',
+		upToDateTitle: 'Pani VPN Update',
+		upToDateMsg: 'You are already on the latest version (v%s).',
+		newVerMsg: 'A new version is available: v%s (installed: v%s).',
+		preserveMsg: 'Your accounts and settings in /etc/pani-vpn will be preserved.',
+		cancel: 'Cancel',
+		updateNow: 'Update Now',
+		downloading: 'Downloading and installing v%s...',
+		ok: 'OK',
+		coreStoppedWarn: 'Pani VPN core is currently stopped. Click "Turn On" above to start it.',
+		httpsWarn: 'LuCI is open over HTTPS, so browsers block embedded HTTP iframes. Open LuCI via HTTP or click below:'
+	},
+	fa: {
+		coreOn: 'فعال',
+		coreOff: 'متوقف',
+		lanTun: 'تونل کل شبکه (LAN)',
+		lanTunTip: 'عبور ترافیک تمام دستگاه‌های شبکه از VPN',
+		routerVpn: 'تونل خود روتر',
+		routerVpnTip: 'عبور ترافیک خروجی خود روتر از VPN',
+		turnOffCore: 'توقف هسته',
+		turnOnCore: 'شروع هسته',
+		update: 'به‌روزرسانی',
+		fullscreen: 'تمام‌صفحه',
+		langBtn: 'EN',
+		stopping: 'در حال توقف Pani VPN...',
+		starting: 'در حال راه‌اندازی Pani VPN...',
+		enablingTun: 'در حال فعال‌سازی تونل کل شبکه...',
+		disablingTun: 'در حال غیرفعال‌سازی تونل کل شبکه...',
+		enablingRouter: 'در حال فعال‌سازی VPN برای خود روتر...',
+		disablingRouter: 'در حال غیرفعال‌سازی VPN برای خود روتر...',
+		checkingUpdate: 'در حال بررسی نسخه جدید...',
+		upToDateTitle: 'به‌روزرسانی Pani VPN',
+		upToDateMsg: 'شما هم‌اکنون روی آخرین نسخه (v%s) هستید.',
+		newVerMsg: 'نسخه جدید موجود است: v%s (نسخه فعلی: v%s).',
+		preserveMsg: 'اکانت‌ها و تنظیمات شما در /etc/pani-vpn حفظ می‌شوند.',
+		cancel: 'انصراف',
+		updateNow: 'نصب آپدیت',
+		downloading: 'در حال دانلود و نصب نسخه v%s...',
+		ok: 'تأیید',
+		coreStoppedWarn: 'هسته Pani VPN متوقف است. برای شروع، دکمه «شروع هسته» را بزنید.',
+		httpsWarn: 'پنل LuCI با HTTPS باز شده و مرورگر نمایش iframe را مسدود کرده است. از لینک زیر استفاده کنید:'
+	}
+};
+
+function getLang() {
+	try {
+		var saved = window.localStorage.getItem('pani_luci_lang');
+		if (saved === 'fa' || saved === 'en') return saved;
+	} catch (e) {}
+	return (navigator.language && navigator.language.indexOf('fa') === 0) ? 'fa' : 'en';
+}
+
 return view.extend({
 	load: function() {
 		return callStatus().catch(function() {
@@ -21,14 +92,42 @@ return view.extend({
 	},
 
 	render: function(st) {
+		var lang = getLang();
+		var t = I18N[lang] || I18N.en;
+		var isRtl = (lang === 'fa');
 		var host = window.location.hostname || '192.168.20.1';
 		var port = (st && st.dashboard_port) ? st.dashboard_port : 10820;
 		var dashUrl = 'http://' + host + ':' + port + '/app/';
 		var isHttps = window.location.protocol === 'https:';
 
 		var badgeStyle = function(ok) {
-			return 'display:inline-block;padding:4px 10px;border-radius:999px;font-weight:600;font-size:12px;margin-right:8px;' +
-				(ok ? 'background:#16a34a;color:#fff;' : 'background:#64748b;color:#fff;');
+			return 'display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-weight:600;font-size:12px;' +
+				(ok ? 'background:rgba(22,163,74,0.18);color:#4ade80;border:1px solid rgba(74,222,128,0.35);'
+				    : 'background:rgba(100,116,139,0.2);color:#94a3b8;border:1px solid rgba(148,163,184,0.25);');
+		};
+
+		var makeSwitch = function(checked, label, tip, onToggle) {
+			var trackBg = checked ? '#7c3aed' : 'rgba(100,116,139,0.45)';
+			var knobPos = checked ? 'translateX(18px)' : 'translateX(0)';
+			return E('label', {
+				'title': tip,
+				'style': 'display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border-radius:999px;cursor:pointer;user-select:none;' +
+					'background:' + (checked ? 'rgba(124,58,237,0.14)' : 'rgba(148,163,184,0.08)') + ';' +
+					'border:1px solid ' + (checked ? 'rgba(167,139,250,0.45)' : 'rgba(148,163,184,0.22)') + ';',
+				'click': function(ev) {
+					ev.preventDefault();
+					onToggle();
+				}
+			}, [
+				E('span', {
+					'style': 'position:relative;display:inline-block;width:36px;height:18px;border-radius:999px;background:' + trackBg + ';transition:background .15s;flex-shrink:0;direction:ltr;'
+				}, [
+					E('span', {
+						'style': 'position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s;transform:' + knobPos + ';'
+					})
+				]),
+				E('span', { 'style': 'font-size:12.5px;font-weight:600;white-space:nowrap;' }, label)
+			]);
 		};
 
 		var runAction = function(fn, label) {
@@ -52,8 +151,8 @@ return view.extend({
 		};
 
 		var checkAndPromptUpdate = function() {
-			ui.showModal(_('Pani VPN Update'), [
-				E('p', { 'class': 'spinning' }, 'Checking for updates...')
+			ui.showModal(t.upToDateTitle, [
+				E('p', { 'class': 'spinning' }, t.checkingUpdate)
 			]);
 			callCheckUpdate().then(function(res) {
 				if (!res || res.ok === false) {
@@ -62,31 +161,31 @@ return view.extend({
 					return;
 				}
 				if (res.up_to_date) {
-					ui.showModal(_('Pani VPN Update'), [
-						E('p', {}, 'You are already on the latest version (v' + res.current + ').'),
+					ui.showModal(t.upToDateTitle, [
+						E('p', { 'dir': isRtl ? 'rtl' : 'ltr' }, t.upToDateMsg.replace('%s', res.current)),
 						E('div', { 'class': 'right' }, [
 							E('button', {
 								'class': 'btn cbi-button-positive',
 								'click': ui.hideModal
-							}, 'OK')
+							}, t.ok)
 						])
 					]);
 					return;
 				}
-				ui.showModal(_('Pani VPN Update'), [
-					E('p', {}, 'A new version is available: v' + res.latest + ' (installed: v' + (res.current || '?') + ').'),
-					E('p', { 'style': 'opacity:0.8;' }, 'Your accounts and settings in /etc/pani-vpn will be preserved.'),
+				ui.showModal(t.upToDateTitle, [
+					E('p', { 'dir': isRtl ? 'rtl' : 'ltr' }, t.newVerMsg.replace('%s', res.latest).replace('%s', res.current || '?')),
+					E('p', { 'dir': isRtl ? 'rtl' : 'ltr', 'style': 'opacity:0.8;' }, t.preserveMsg),
 					E('div', { 'class': 'right', 'style': 'display:flex;justify-content:flex-end;gap:8px;' }, [
 						E('button', {
 							'class': 'btn',
 							'click': ui.hideModal
-						}, 'Cancel'),
+						}, t.cancel),
 						E('button', {
 							'class': 'btn cbi-button-positive',
 							'click': function() {
-								runAction(callUpdate, 'Downloading and installing v' + res.latest + '...');
+								runAction(callUpdate, t.downloading.replace('%s', res.latest));
 							}
-						}, 'Update Now')
+						}, t.updateNow)
 					])
 				]);
 			}).catch(function(err) {
@@ -98,55 +197,56 @@ return view.extend({
 		var verLabel = st.version ? ('v' + st.version + (st.arch ? ' (' + st.arch + ')' : '')) : '';
 
 		var controls = E('div', {
-			'style': 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;margin-bottom:12px;border-radius:10px;background:var(--background-color-medium,#1e293b);border:1px solid rgba(148,163,184,0.2);'
+			'dir': isRtl ? 'rtl' : 'ltr',
+			'style': 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;margin-bottom:12px;border-radius:10px;background:var(--background-color-medium,#1e293b);border:1px solid rgba(148,163,184,0.2);'
 		}, [
-			E('div', { 'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;' }, [
-				E('strong', { 'style': 'font-size:15px;margin-right:6px;' }, 'Pani VPN'),
-				verLabel ? E('span', { 'style': 'font-size:12px;opacity:0.75;margin-right:8px;' }, verLabel) : '',
-				E('span', { 'style': badgeStyle(st.running) }, st.running ? 'Core: Running' : 'Core: Stopped'),
-				E('span', { 'style': badgeStyle(st.tun_enabled && st.tun_up) }, (st.tun_enabled && st.tun_up) ? 'LAN TUN: ON' : 'LAN TUN: OFF'),
-				E('span', { 'style': badgeStyle(st.tun_enabled && st.tun_up && st.router_vpn) },
-					st.router_vpn ? ((st.tun_enabled && st.tun_up) ? 'Router VPN: ON' : 'Router VPN: Standby') : 'Router VPN: OFF')
+			E('div', { 'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;' }, [
+				E('strong', { 'style': 'font-size:15px;' }, 'Pani VPN'),
+				verLabel ? E('span', { 'dir': 'ltr', 'style': 'font-size:12px;opacity:0.7;' }, verLabel) : '',
+				E('span', { 'style': badgeStyle(st.running) }, st.running ? t.coreOn : t.coreOff)
 			]),
-			E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:8px;' }, [
+			E('div', { 'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;' }, [
+				makeSwitch(!!st.tun_enabled, t.lanTun, t.lanTunTip, function() {
+					runAction(st.tun_enabled ? callTunOff : callTunOn, st.tun_enabled ? t.disablingTun : t.enablingTun);
+				}),
+				makeSwitch(!!st.router_vpn, t.routerVpn, t.routerVpnTip, function() {
+					runAction(st.router_vpn ? callRouterOff : callRouterOn, st.router_vpn ? t.disablingRouter : t.enablingRouter);
+				})
+			]),
+			E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;' }, [
 				E('button', {
 					'class': st.running ? 'btn cbi-button-negative' : 'btn cbi-button-positive',
 					'click': function() {
-						runAction(st.running ? callStop : callStart, st.running ? 'Stopping Pani VPN...' : 'Starting Pani VPN...');
+						runAction(st.running ? callStop : callStart, st.running ? t.stopping : t.starting);
 					}
-				}, st.running ? 'Turn Off Core' : 'Turn On Core'),
-				E('button', {
-					'class': st.tun_enabled ? 'btn cbi-button-reset' : 'btn cbi-button-apply',
-					'click': function() {
-						runAction(st.tun_enabled ? callTunOff : callTunOn, st.tun_enabled ? 'Disabling LAN TUN...' : 'Enabling LAN TUN...');
-					}
-				}, st.tun_enabled ? 'Disable LAN TUN' : 'Enable LAN TUN'),
-				E('button', {
-					'class': st.router_vpn ? 'btn cbi-button-reset' : 'btn cbi-button-apply',
-					'click': function() {
-						runAction(st.router_vpn ? callRouterOff : callRouterOn, st.router_vpn ? 'Disabling Router VPN...' : 'Enabling Router VPN...');
-					}
-				}, st.router_vpn ? 'Disable Router VPN' : 'Enable Router VPN'),
+				}, st.running ? t.turnOffCore : t.turnOnCore),
 				E('button', {
 					'class': 'btn cbi-button-neutral',
 					'click': checkAndPromptUpdate
-				}, 'Update'),
+				}, t.update),
 				E('a', {
 					'class': 'btn cbi-button-action',
 					'href': dashUrl,
 					'target': '_blank',
 					'rel': 'noopener'
-				}, 'Open Fullscreen')
+				}, t.fullscreen),
+				E('button', {
+					'class': 'btn',
+					'style': 'min-width:44px;font-weight:600;',
+					'click': function() {
+						try { window.localStorage.setItem('pani_luci_lang', isRtl ? 'en' : 'fa'); } catch (e) {}
+						window.location.reload();
+					}
+				}, t.langBtn)
 			])
 		]);
 
 		var body;
 		if (!st.running) {
-			body = E('div', { 'class': 'alert-message warning' },
-				'Pani VPN core is currently stopped. Click "Turn On Core" above to start it.');
+			body = E('div', { 'class': 'alert-message warning', 'dir': isRtl ? 'rtl' : 'ltr' }, t.coreStoppedWarn);
 		} else if (isHttps) {
-			body = E('div', { 'class': 'alert-message info' }, [
-				E('p', {}, 'LuCI is open over HTTPS, so browsers block embedded HTTP iframes. Open LuCI via HTTP or click below:'),
+			body = E('div', { 'class': 'alert-message info', 'dir': isRtl ? 'rtl' : 'ltr' }, [
+				E('p', {}, t.httpsWarn),
 				E('a', { 'class': 'btn cbi-button-apply', 'href': dashUrl, 'target': '_blank', 'rel': 'noopener' }, dashUrl)
 			]);
 		} else {
