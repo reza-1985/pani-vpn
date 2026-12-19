@@ -8,7 +8,7 @@
 		},
 		"write": {
 			"ubus": {
-				"pani-vpn": [ "start", "stop", "tun_on", "tun_off", "update" ]
+				"pani-vpn": [ "start", "stop", "tun_on", "tun_off", "router_on", "router_off", "update" ]
 			}
 		}
 	}

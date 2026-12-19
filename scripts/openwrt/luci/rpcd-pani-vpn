@@ -22,7 +22,7 @@ fetch_text() {
 
 case "$1" in
 	list)
-		echo '{ "status": {}, "check_update": {}, "start": {}, "stop": {}, "tun_on": {}, "tun_off": {}, "update": {} }'
+		echo '{ "status": {}, "check_update": {}, "start": {}, "stop": {}, "tun_on": {}, "tun_off": {}, "router_on": {}, "router_off": {}, "update": {} }'
 		;;
 	call)
 		case "$2" in
@@ -31,12 +31,14 @@ case "$1" in
 				pgrep -f "/opt/pani-vpn/pani-vpn-core" >/dev/null 2>&1 && running=true
 				tun_enabled=false
 				[ -f /etc/pani-vpn/openwrt.conf ] && grep -q '^ENABLE_TUN=1' /etc/pani-vpn/openwrt.conf && tun_enabled=true
+				router_vpn=false
+				[ -f /etc/pani-vpn/openwrt.conf ] && grep -q '^ROUTER_VPN=1' /etc/pani-vpn/openwrt.conf && router_vpn=true
 				tun_up=false
 				ip link show pani0 >/dev/null 2>&1 && tun_up=true
 				ver=""
 				[ -x /opt/pani-vpn/pani-vpn-core ] && ver=$(/opt/pani-vpn/pani-vpn-core -version 2>/dev/null || true)
 				arch=$(detect_arch)
-				printf '{"running":%s,"tun_enabled":%s,"tun_up":%s,"dashboard_port":10820,"version":"%s","arch":"%s"}\n' "$running" "$tun_enabled" "$tun_up" "$ver" "$arch"
+				printf '{"running":%s,"tun_enabled":%s,"router_vpn":%s,"tun_up":%s,"dashboard_port":10820,"version":"%s","arch":"%s"}\n' "$running" "$tun_enabled" "$router_vpn" "$tun_up" "$ver" "$arch"
 				;;
 			check_update)
 				ver=""
@@ -68,6 +70,14 @@ case "$1" in
 				;;
 			tun_off)
 				/etc/init.d/pani-vpn tun_off >/dev/null 2>&1
+				echo '{"ok":true}'
+				;;
+			router_on)
+				/etc/init.d/pani-vpn router_on >/dev/null 2>&1
+				echo '{"ok":true}'
+				;;
+			router_off)
+				/etc/init.d/pani-vpn router_off >/dev/null 2>&1
 				echo '{"ok":true}'
 				;;
 			update)
@@ -112,6 +122,7 @@ case "$1" in
 					chmod 0755 /usr/libexec/rpcd/pani-vpn /www/luci-static/resources/view/pani-vpn
 					chmod 0644 /usr/share/luci/menu.d/luci-app-pani-vpn.json /usr/share/rpcd/acl.d/luci-app-pani-vpn.json /www/luci-static/resources/view/pani-vpn/index.js
 					rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache/ 2>/dev/null || true
+					( sleep 1; /etc/init.d/rpcd restart ) >/dev/null 2>&1 &
 				fi
 				rm -rf "$tmp"
 				/etc/init.d/pani-vpn start >/dev/null 2>&1

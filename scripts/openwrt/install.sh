@@ -81,6 +81,7 @@ fi
 if [ ! -f "$DATA_DIR/openwrt.conf" ]; then
     cat > "$DATA_DIR/openwrt.conf" <<'EOF'
 ENABLE_TUN=0
+ROUTER_VPN=0
 PROXY_PORT=10810
 LAN_IF=br-lan
 EOF

@@ -9,12 +9,14 @@ var callStart       = rpc.declare({ object: 'pani-vpn', method: 'start' });
 var callStop        = rpc.declare({ object: 'pani-vpn', method: 'stop' });
 var callTunOn       = rpc.declare({ object: 'pani-vpn', method: 'tun_on' });
 var callTunOff      = rpc.declare({ object: 'pani-vpn', method: 'tun_off' });
+var callRouterOn    = rpc.declare({ object: 'pani-vpn', method: 'router_on' });
+var callRouterOff   = rpc.declare({ object: 'pani-vpn', method: 'router_off' });
 var callUpdate      = rpc.declare({ object: 'pani-vpn', method: 'update' });
 
 return view.extend({
 	load: function() {
 		return callStatus().catch(function() {
-			return { running: false, tun_enabled: false, tun_up: false, dashboard_port: 10820, version: '', arch: '' };
+			return { running: false, tun_enabled: false, router_vpn: false, tun_up: false, dashboard_port: 10820, version: '', arch: '' };
 		});
 	},
 
@@ -102,7 +104,9 @@ return view.extend({
 				E('strong', { 'style': 'font-size:15px;margin-right:6px;' }, 'Pani VPN'),
 				verLabel ? E('span', { 'style': 'font-size:12px;opacity:0.75;margin-right:8px;' }, verLabel) : '',
 				E('span', { 'style': badgeStyle(st.running) }, st.running ? 'Core: Running' : 'Core: Stopped'),
-				E('span', { 'style': badgeStyle(st.tun_enabled && st.tun_up) }, (st.tun_enabled && st.tun_up) ? 'LAN TUN: ON' : 'LAN TUN: OFF')
+				E('span', { 'style': badgeStyle(st.tun_enabled && st.tun_up) }, (st.tun_enabled && st.tun_up) ? 'LAN TUN: ON' : 'LAN TUN: OFF'),
+				E('span', { 'style': badgeStyle(st.tun_enabled && st.tun_up && st.router_vpn) },
+					st.router_vpn ? ((st.tun_enabled && st.tun_up) ? 'Router VPN: ON' : 'Router VPN: Standby') : 'Router VPN: OFF')
 			]),
 			E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:8px;' }, [
 				E('button', {
@@ -117,6 +121,12 @@ return view.extend({
 						runAction(st.tun_enabled ? callTunOff : callTunOn, st.tun_enabled ? 'Disabling LAN TUN...' : 'Enabling LAN TUN...');
 					}
 				}, st.tun_enabled ? 'Disable LAN TUN' : 'Enable LAN TUN'),
+				E('button', {
+					'class': st.router_vpn ? 'btn cbi-button-reset' : 'btn cbi-button-apply',
+					'click': function() {
+						runAction(st.router_vpn ? callRouterOff : callRouterOn, st.router_vpn ? 'Disabling Router VPN...' : 'Enabling Router VPN...');
+					}
+				}, st.router_vpn ? 'Disable Router VPN' : 'Enable Router VPN'),
 				E('button', {
 					'class': 'btn cbi-button-neutral',
 					'click': checkAndPromptUpdate
