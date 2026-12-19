@@ -90,17 +90,13 @@ LAN_IP=$(uci -q get network.lan.ipaddr 2>/dev/null | awk '{print $1}' || true)
 [ -n "$LAN_IP" ] || LAN_IP="192.168.1.1"
 LAN_IP="${LAN_IP%%/*}"
 
-SETUP_OUT=""
 if [ ! -f "$DATA_DIR/config.json" ]; then
     SETUP_OUT=$("$APP_DIR/pani-vpn-core" -setup-server pani -data-dir "$DATA_DIR" || true)
-    # Bind dashboard to LAN IP (or 0.0.0.0) and keep local SOCKS5 proxy open on 127.0.0.1 for TUN
+    # Bind dashboard to LAN IP without login prompt (protected by OpenWrt LAN firewall)
+    # and keep local SOCKS5 proxy open on 127.0.0.1 for TUN.
     sed -i "s/0\.0\.0\.0:10820/${LAN_IP}:10820/g; s/0\.0\.0\.0:10810/127.0.0.1:10810/g" "$DATA_DIR/config.json"
-    P_USER=$(echo "$SETUP_OUT" | sed -n 's/^proxy_username=//p')
-    P_PASS=$(echo "$SETUP_OUT" | sed -n 's/^proxy_password=//p')
-    if [ -n "$P_USER" ] || [ -n "$P_PASS" ]; then
-        grep -v "\"username\": \"${P_USER}\"" "$DATA_DIR/config.json" | grep -v "\"password\": \"${P_PASS}\"" > "$DATA_DIR/config.json.tmp"
-        mv "$DATA_DIR/config.json.tmp" "$DATA_DIR/config.json"
-    fi
+    grep -vE '"username":|"password":|"password_hash":' "$DATA_DIR/config.json" > "$DATA_DIR/config.json.tmp"
+    mv "$DATA_DIR/config.json.tmp" "$DATA_DIR/config.json"
 fi
 
 /etc/init.d/pani-vpn enable
@@ -110,8 +106,5 @@ echo ""
 echo "Pani VPN installed successfully! ($("$APP_DIR/pani-vpn-core" -version 2>/dev/null || true))"
 echo "  LuCI:      http://${LAN_IP}/cgi-bin/luci/admin/services/pani-vpn"
 echo "  Dashboard: http://${LAN_IP}:10820/app/"
-if [ -n "$SETUP_OUT" ]; then
-    echo "$SETUP_OUT" | grep -E '^dashboard_' || true
-fi
 echo "  Enable LAN TUN:  /etc/init.d/pani-vpn tun_on"
 echo "  Disable LAN TUN: /etc/init.d/pani-vpn tun_off"
