@@ -727,7 +727,7 @@ class _DesktopHome extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22), decoration: BoxDecoration(gradient: p.dark ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF191C32), Color(0xFF131629)]) : null, color: p.dark ? null : p.card, borderRadius: BorderRadius.circular(24), border: Border.all(color: p.dark ? Colors.white.withValues(alpha: 0.08) : p.cardBorder)), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [ Center(
+        Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [ Center(
           child: _PowerOrb(
             palette: p,
             on: on,
@@ -762,6 +762,7 @@ class _DesktopHome extends StatelessWidget {
             runSpacing: 8,
             children: [
               _HomeDelay(core: core, palette: p, onOpenWarp: onOpenWarp),
+              _ActiveProtocolPill(status: status, palette: p, accent: accent),
               if (ip.isNotEmpty)
                 _HomePill(
                   palette: p,
@@ -1583,7 +1584,7 @@ class _PhoneHome extends StatelessWidget {
               
               )),
               const Spacer(),
-              SizedBox(height: short ? 4 : 16), Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22), decoration: BoxDecoration(gradient: p.dark ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF191C32), Color(0xFF131629)]) : null, color: p.dark ? null : p.card, borderRadius: BorderRadius.circular(24), border: Border.all(color: p.dark ? Colors.white.withValues(alpha: 0.08) : p.cardBorder)), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(height: short ? 4 : 12), Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
               Center(
                 child: _PowerOrb(
                   palette: p,
@@ -1619,6 +1620,7 @@ class _PhoneHome extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     _HomeDelay(core: core, palette: p, onOpenWarp: onOpenWarp),
+                    _ActiveProtocolPill(status: status, palette: p, accent: accent),
                     if (ip.isNotEmpty)
                       _HomePill(
                         palette: p,
@@ -2297,6 +2299,50 @@ class _HomeDelay extends StatelessWidget {
 /// over wavy contour lines. It stays still: an endless animation redraws the
 /// window every frame, and kept a CPU core busy even with the window hidden
 /// in the tray.
+class _ActiveProtocolPill extends StatelessWidget {
+  const _ActiveProtocolPill({
+    required this.status,
+    required this.palette,
+    required this.accent,
+  });
+  final CoreStatus status;
+  final _HomePalette palette;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isWarp = status.warpOnly || status.warpActive;
+    final String way = status.warpWay.isNotEmpty ? status.warpWay : 'h3-stun';
+    final String proto = isWarp
+        ? (way == 'h3-stun' ? 'WARP · H3+STUN' : 'WARP · $way')
+        : 'Mozilla · ${(status.proxy?.transport ?? 'h2').toUpperCase()}';
+    return _HomePill(
+      palette: palette,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            ltr(proto),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: palette.text,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PowerOrb extends StatefulWidget {
   const _PowerOrb({
     required this.palette,

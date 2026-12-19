@@ -1160,6 +1160,13 @@ class _SettingsPageState extends State<SettingsPage> {
   /// offers the core's suggestions.
   Widget _warpAdvanced(AppLocalizations l, bool available) {
     final sni = _str(['network', 'warp_sni']);
+    final status = _core.status;
+    final activeWay = status?.warpWay ?? '';
+    final activeTransport = activeWay == 'h3-stun' ? 'HTTP/3' : 'HTTP/2';
+    final autoWayLabel = activeWay.isNotEmpty ? 'Auto ($activeWay)' : 'Auto (h3-stun)';
+    final autoTransportLabel = (status != null && (status.warpActive || status.warpOnly) && activeWay.isNotEmpty)
+        ? 'Auto ($activeTransport)'
+        : 'Auto (HTTP/3 + H2)';
     final ip = _str(['network', 'warp_ip']);
     final endpoint = _str(['network', 'warp_endpoint']);
     final way = _str(['network', 'warp_way']);
@@ -1230,7 +1237,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ['network', 'warp_transport']: v,
                   })
                 : null,
-            options: const [('', 'HTTP/2'), ('h3', 'HTTP/3')],
+            options: [('', autoTransportLabel), ('h3', 'HTTP/3')],
           ),
           const SizedBox(height: 16),
           // Noise before a QUIC handshake: HTTP/3's alone.
@@ -1279,7 +1286,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   })
                 : null,
             options: const [
-              ('', 'Default'),
+              ('', 'Default (Chrome)'),
               ('chrome', 'Chrome'),
               ('firefox', 'Firefox'),
             ],
@@ -1298,7 +1305,7 @@ class _SettingsPageState extends State<SettingsPage> {
               // whole, with the server name chosen; "plain" (whole, the
               // engine's own name) only while it is the one set.
               options: [
-                ('', 'Auto'),
+                ('', autoWayLabel),
                 for (final w in ways)
                   if (w != 'plain' || way == 'plain') (w, _warpWayName(w)),
               ],

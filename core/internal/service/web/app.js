@@ -553,16 +553,22 @@ function renderStatus() {
   chips.replaceChildren();
   if (s.proxy) {
     // Node.append writes null as the text "null"; leave absent chips out.
+    const warpWay = (s.warp && s.warp.way) || "h3-stun";
+    const warpActiveOrOnly = Boolean(s.warp && (s.warp.only || s.warp.active));
+    const protoText = warpActiveOrOnly
+      ? (warpWay === "h3-stun" ? "Auto · HTTP/3 + STUN" : `WARP · ${warpWay}`) + (s.warp && s.warp.sni ? ` · ${s.warp.sni}` : "")
+      : ({ h3: "HTTP/3 · QUIC", h1: "HTTP/1.1 · TLS" }[s.proxy.transport] || "HTTP/2 · TLS");
     chips.append(...[
       el("span", { class: "chip copy", title: "Copy the proxy address (SOCKS5 and HTTP)", onclick: () => copyText(s.proxy.listen) }, icon("copy"), "Proxy " + s.proxy.listen),
       s.proxy.login_required ? el("span", { class: "chip ok", title: "Clients need the SOCKS5 username and password" }, icon("lock"), "Login required") : null,
-      el("span", { class: "chip accent", text: { h3: "HTTP/3 · QUIC", h1: "HTTP/1.1 · TLS" }[s.proxy.transport] || "HTTP/2 · TLS" }),
+      el("span", { class: "chip accent", text: protoText }),
       s.exit ? ipChip(s.exit) : null,
     ].filter(Boolean));
   }
   if (s.upstream_proxy) chips.append(el("span", { class: "chip ok", title: `Connections to Mozilla go through ${s.upstream_proxy}` }, icon("lan"), "Upstream proxy on"));
   if (s.warp && s.warp.only) chips.append(el("span", { class: "chip warn", title: "Everything goes through WARP, without Mozilla" }, icon("cloud"), "WARP only"));
   else if (s.warp && s.warp.active) chips.append(el("span", { class: "chip ok", title: "Connections to Mozilla go through WARP" }, icon("cloud"), "Through WARP"));
+  renderQuickSwitch(s);
   $("#run-test").disabled = phase !== "running" || state.testing;
   $("#power span").textContent = phase === "off" ? "Turn on" : "Turn off";
   $("#power").classList.toggle("primary", phase === "off");
@@ -890,13 +896,53 @@ function openHelp(anchor) {
 
 // renderSpeed shows the current speed (averaged by the server over the
 // last seconds) and what was transferred since the proxy started.
+function renderQuickSwitch(s) {
+  const wrap = $("#quick-switch");
+  if (!wrap) return;
+  const warpOnly = Boolean(s.warp && s.warp.only);
+  const sel = (s.selection || (s.proxy && s.proxy.country_code) || "").toUpperCase();
+  const activeKey = warpOnly ? "warp" : (sel === "DE" || sel === "NL" || sel === "BG" ? sel : "auto");
+  for (const btn of wrap.querySelectorAll(".qbtn")) {
+    const key = btn.dataset.qs;
+    btn.classList.toggle("active", key === activeKey);
+    if (key === "warp") btn.disabled = Boolean(s.warp && s.warp.available === false);
+  }
+}
+
+for (const btn of document.querySelectorAll("#quick-switch .qbtn")) {
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.qs;
+    if (key === "warp") chooseWarp();
+    else if (key === "auto") chooseLocation("", "Auto (recommended)");
+    else chooseLocation(key, btn.textContent);
+  });
+}
+
 function renderSpeed(traffic) {
+  const spark = $("#speed-sparkline");
   if (!traffic) {
     $("#kpi-down").textContent = "–";
     $("#kpi-speed-sub").textContent = "";
+    if (spark) spark.replaceChildren();
     return;
   }
   $("#kpi-down").textContent = formatRate(traffic.down_rate);
+  state.speedHistory = state.speedHistory || [];
+  state.speedHistory.push((traffic.down_rate || 0) + (traffic.up_rate || 0));
+  if (state.speedHistory.length > 24) state.speedHistory.shift();
+  if (spark && state.speedHistory.length >= 2) {
+    const max = Math.max(1024, ...state.speedHistory);
+    const pts = state.speedHistory.map((v, i) => {
+      const x = (i / (state.speedHistory.length - 1)) * 120;
+      const y = 26 - (v / max) * 23;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    poly.setAttribute("points", pts.join(" "));
+    const area = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+    area.setAttribute("points", `0,28 ${pts.join(" ")} 120,28`);
+    spark.replaceChildren(area, poly);
+  }
   const total = `${formatBytes(traffic.down + traffic.direct_down)} ↓ ${formatBytes(traffic.up + traffic.direct_up)} ↑`;
   const direct = traffic.direct_down + traffic.direct_up;
   const sub = $("#kpi-speed-sub");
@@ -2052,6 +2098,16 @@ function fillWarpChoices() {
   $("#warp-sni-hint").textContent = warp.sni
     ? `The name WARP's TLS handshake sends; now ${warp.sni}`
     : "The name WARP's TLS handshake sends";
+  const activeWay = warp.way || "h3-stun";
+  const wayAuto = $("#f-warp-way option[value='']");
+  if (wayAuto) wayAuto.textContent = `Auto (${activeWay})`;
+  const trAuto = $("#f-warp-transport option[value='']");
+  if (trAuto) {
+    const activeTr = activeWay === "h3-stun" ? "HTTP/3" : "HTTP/2";
+    trAuto.textContent = (warp.active || warp.only) ? `Auto (${activeTr})` : "Auto (HTTP/3 + H2)";
+  }
+  const fpAuto = $("#f-warp-fingerprint option[value='']");
+  if (fpAuto) fpAuto.textContent = "Default (Chrome)";
   // The obfuscation profile is for HTTP/3 only.
   $("#warp-noize-row").hidden = $("#f-warp-transport").value !== "h3";
 }

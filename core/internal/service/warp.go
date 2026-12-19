@@ -441,6 +441,7 @@ func warpStatus(n config.Network) WarpStatus {
 		Ways:      warp.Ways(),
 		SNINames:  warp.SNINames(warpDir),
 		SNI:       warp.Default.SNI(),
+		Way:       warp.Default.Way(),
 	}
 }
 

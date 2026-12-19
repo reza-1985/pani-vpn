@@ -1165,4 +1165,5 @@ type WarpStatus struct {
 	// engine uses now, when it chose one.
 	SNINames []string `json:"sni_names,omitempty"`
 	SNI      string   `json:"sni,omitempty"`
+	Way      string   `json:"way,omitempty"`
 }

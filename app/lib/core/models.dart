@@ -611,6 +611,7 @@ class CoreStatus {
           if (n is String) n,
       ],
       warpSni = _str(_map(j['warp'])['sni']),
+      warpWay = _str(_map(j['warp'])['way']),
       networkChangedAt = _time(j['network_changed_at']),
       dataDir = _str(j['data_dir']);
 
@@ -660,6 +661,7 @@ class CoreStatus {
   /// then the build's own), and the one the engine uses now ("" for none).
   final List<String> warpSniNames;
   final String warpSni;
+  final String warpWay;
   bool get warpSearching =>
       warpStarting || ((warpActive || warpOnly) && !warpReady);
 

@@ -153,6 +153,17 @@
 
           <div id="notices" class="notices" hidden></div>
 
+          <div class="quick-switch card" id="quick-switch" aria-label="Quick server switcher">
+            <span class="qs-label">Quick Switch</span>
+            <div class="qs-pills">
+              <button type="button" class="qbtn" data-qs="auto">Auto</button>
+              <button type="button" class="qbtn" data-qs="warp">Cloudflare WARP</button>
+              <button type="button" class="qbtn" data-qs="DE">Germany (DE)</button>
+              <button type="button" class="qbtn" data-qs="NL">Netherlands (NL)</button>
+              <button type="button" class="qbtn" data-qs="BG">Bulgaria (BG)</button>
+            </div>
+          </div>
+
           <div class="kpis">
             <article class="kpi card" id="kpi-account">
               <div class="kpi-label">Active account</div>
@@ -175,6 +186,7 @@
             <article class="kpi card">
               <div class="kpi-label">Speed</div>
               <div class="kpi-value speed"><span class="speed-down" id="kpi-down">–</span></div>
+              <svg class="sparkline" id="speed-sparkline" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"></svg>
               <div class="kpi-sub" id="kpi-speed-sub"></div>
             </article>
             <article class="kpi card">
@@ -720,7 +732,7 @@
                       <span class="set-text"><label for="f-warp-transport">Transport</label><small>HTTP/2 over TCP, or HTTP/3 over QUIC (UDP)</small></span>
                       <span class="set-ctl">
                         <select id="f-warp-transport" name="network.warp_transport">
-                          <option value="">HTTP/2</option>
+                          <option value="">Auto (HTTP/3 + H2)</option>
                           <option value="h3">HTTP/3</option>
                         </select>
                       </span>
@@ -745,7 +757,7 @@
                       <span class="set-text"><label for="f-warp-fingerprint">TLS fingerprint</label><small>The browser WARP's handshakes look like</small></span>
                       <span class="set-ctl">
                         <select id="f-warp-fingerprint" name="network.warp_fingerprint">
-                          <option value="">Automatic</option>
+                          <option value="">Default (Chrome)</option>
                           <option value="chrome">chrome</option>
                           <option value="firefox">firefox</option>
                         </select>
