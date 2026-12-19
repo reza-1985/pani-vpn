@@ -155,13 +155,8 @@
 
           <div class="quick-switch card" id="quick-switch" aria-label="Quick server switcher">
             <span class="qs-label">Quick Switch</span>
-            <div class="qs-pills">
-              <button type="button" class="qbtn" data-qs="auto">Auto</button>
-              <button type="button" class="qbtn" data-qs="warp">Cloudflare WARP</button>
-              <button type="button" class="qbtn" data-qs="DE">Germany (DE)</button>
-              <button type="button" class="qbtn" data-qs="NL">Netherlands (NL)</button>
-              <button type="button" class="qbtn" data-qs="BG">Bulgaria (BG)</button>
-            </div>
+            <div class="qs-pills" id="qs-pills"></div>
+            <button type="button" class="btn sm ghost" id="qs-customize" title="Choose which servers appear in Quick Switch">Customize</button>
           </div>
 
           <div class="kpis">
@@ -974,6 +969,19 @@
         <button type="button" class="btn" id="relay-test-copy">Copy report</button>
         <button type="button" class="btn" id="relay-test-retry">Retry</button>
         <button type="button" class="btn primary" id="relay-test-close">Close</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="qs-dialog" aria-labelledby="qs-dialog-title">
+    <div class="dialog-body">
+      <h2 id="qs-dialog-title">Customize Quick Switch</h2>
+      <p class="muted small">Pick the countries you want shown on the Overview Quick Switch bar.</p>
+      <input id="qs-search" type="search" placeholder="Search countries">
+      <div id="qs-list" class="qs-list"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" id="qs-reset">Reset</button>
+        <button type="button" class="btn" id="qs-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="qs-save">Save</button>
       </div>
     </div>
   </dialog>

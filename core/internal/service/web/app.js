@@ -896,27 +896,102 @@ function openHelp(anchor) {
 
 // renderSpeed shows the current speed (averaged by the server over the
 // last seconds) and what was transferred since the proxy started.
-function renderQuickSwitch(s) {
-  const wrap = $("#quick-switch");
-  if (!wrap) return;
-  const warpOnly = Boolean(s.warp && s.warp.only);
-  const sel = (s.selection || (s.proxy && s.proxy.country_code) || "").toUpperCase();
-  const activeKey = warpOnly ? "warp" : (sel === "DE" || sel === "NL" || sel === "BG" ? sel : "auto");
-  for (const btn of wrap.querySelectorAll(".qbtn")) {
-    const key = btn.dataset.qs;
-    btn.classList.toggle("active", key === activeKey);
-    if (key === "warp") btn.disabled = Boolean(s.warp && s.warp.available === false);
-  }
+const DEFAULT_QS_COUNTRIES = ["DE", "NL", "BG"];
+
+function loadQuickSwitchCountries() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("pani.quickSwitchCountries") || "null");
+    if (Array.isArray(raw)) {
+      return raw.map((c) => String(c || "").trim().toUpperCase()).filter((c) => c.length === 2);
+    }
+  } catch {}
+  return DEFAULT_QS_COUNTRIES.slice();
 }
 
-for (const btn of document.querySelectorAll("#quick-switch .qbtn")) {
-  btn.addEventListener("click", () => {
-    const key = btn.dataset.qs;
-    if (key === "warp") chooseWarp();
-    else if (key === "auto") chooseLocation("", "Auto (recommended)");
-    else chooseLocation(key, btn.textContent);
-  });
+function saveQuickSwitchCountries(list) {
+  try { localStorage.setItem("pani.quickSwitchCountries", JSON.stringify(list)); } catch {}
 }
+
+function renderQuickSwitch(s) {
+  const wrap = $("#quick-switch");
+  const pills = $("#qs-pills");
+  if (!wrap || !pills) return;
+  const countries = loadQuickSwitchCountries();
+  const warpOnly = Boolean(s && s.warp && s.warp.only);
+  const sel = (s && (s.selection || (s.proxy && s.proxy.country_code)) || "").toUpperCase();
+  const activeKey = warpOnly ? "warp" : (countries.includes(sel) ? sel : "auto");
+
+  const items = [
+    { key: "auto", label: "Auto", onClick: () => chooseLocation("", "Auto (recommended)") },
+    { key: "warp", label: "Cloudflare WARP", disabled: Boolean(s && s.warp && s.warp.available === false), onClick: () => chooseWarp() },
+    ...countries.map((code) => {
+      const name = countryName(code) || code;
+      const label = name === code ? code : `${name} (${code})`;
+      return { key: code, label, onClick: () => chooseLocation(code, label) };
+    }),
+  ];
+
+  pills.replaceChildren(...items.map((item) =>
+    el("button", {
+      type: "button",
+      class: "qbtn" + (item.key === activeKey ? " active" : ""),
+      text: item.label,
+      disabled: Boolean(item.disabled),
+      onclick: item.onClick,
+    })));
+}
+
+async function openQuickSwitchDialog() {
+  const dialog = $("#qs-dialog");
+  if (!dialog) return;
+  if (!state.locations || state.locations.length === 0) {
+    try {
+      const data = await api("GET", "/api/locations");
+      state.locations = data.locations || [];
+    } catch (err) {
+      reportError(err);
+      return;
+    }
+  }
+  const selected = new Set(loadQuickSwitchCountries());
+  const all = (state.locations || [])
+    .filter((l) => l.code && l.code.toUpperCase() !== "REC")
+    .map((l) => ({ code: l.code.toUpperCase(), name: l.name || countryName(l.code) || l.code }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const renderList = () => {
+    const q = $("#qs-search").value.trim().toLowerCase();
+    const filtered = all.filter((c) => !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q));
+    $("#qs-list").replaceChildren(...filtered.map((c) => {
+      const cb = el("input", { type: "checkbox", checked: selected.has(c.code) });
+      cb.addEventListener("change", () => {
+        if (cb.checked) selected.add(c.code);
+        else selected.delete(c.code);
+      });
+      return el("label", { class: "qs-item" }, cb, el("span", { text: `${c.name} (${c.code})` }));
+    }));
+  };
+
+  $("#qs-search").value = "";
+  $("#qs-search").oninput = renderList;
+  $("#qs-reset").onclick = () => {
+    selected.clear();
+    for (const c of DEFAULT_QS_COUNTRIES) selected.add(c);
+    renderList();
+  };
+  $("#qs-cancel").onclick = () => dialog.close();
+  $("#qs-save").onclick = () => {
+    saveQuickSwitchCountries([...selected]);
+    renderQuickSwitch(state.status);
+    dialog.close();
+    toast("Quick Switch updated");
+  };
+  renderList();
+  dialog.showModal();
+}
+
+const qsCustomizeBtn = $("#qs-customize");
+if (qsCustomizeBtn) qsCustomizeBtn.addEventListener("click", () => openQuickSwitchDialog());
 
 function renderSpeed(traffic) {
   const spark = $("#speed-sparkline");
