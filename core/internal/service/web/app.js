@@ -404,8 +404,23 @@ async function checkSession() {
   return true;
 }
 
+function dismissedWarnings() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem("pani.dismissedWarnings") || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+function dismissWarning(text) {
+  const closed = dismissedWarnings();
+  closed.add(text);
+  try { localStorage.setItem("pani.dismissedWarnings", JSON.stringify([...closed])); } catch {}
+}
+
 // The warnings above every page: a dashboard without a password, and a
-// proxy open to the network without one, each with a button to the field.
+// proxy open to the network without one, each with a button to the field
+// and a dismiss button so users on a trusted home LAN can hide it.
 function renderWarnings(s) {
   const warnings = [];
   if (!s.dashboard.login_required) {
@@ -418,17 +433,25 @@ function renderWarnings(s) {
     warnings.push(["The proxy is open to other devices and has no password.",
       "Set a login", "set-local", 'input[name="proxy.username"]']);
   }
+  const closed = dismissedWarnings();
+  const visible = warnings.filter(([text]) => !closed.has(text));
   const banner = $("#banner");
-  banner.hidden = warnings.length === 0;
+  banner.hidden = visible.length === 0;
   // Rebuilt only when it changes: the status is read every few seconds.
-  const key = warnings.map((w) => w[0]).join("|");
+  const key = visible.map((w) => w[0]).join("|");
   if (banner.dataset.key === key) return;
   banner.dataset.key = key;
-  banner.replaceChildren(...warnings.map(([text, action, section, field]) =>
+  banner.replaceChildren(...visible.map(([text, action, section, field]) =>
     el("div", { class: "banner-row" },
       icon("alert"),
       el("span", { text }),
-      el("button", { type: "button", class: "btn sm", text: action, onclick: () => openSettingsSection(section, field) }))));
+      el("button", { type: "button", class: "btn sm", text: action, onclick: () => openSettingsSection(section, field) }),
+      el("button", {
+        type: "button",
+        class: "btn sm ghost",
+        text: "Dismiss",
+        onclick: () => { dismissWarning(text); renderWarnings(s); },
+      }))));
 }
 
 // Opens Settings at a section and puts the cursor in a field there.
