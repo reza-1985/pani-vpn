@@ -112,9 +112,15 @@ String apkUrl(String releaseUrl, String abi) =>
     releaseFileUrl(releaseUrl, apkName(abi));
 
 /// An Android APK download in the app: how far it got (null while the size
-/// is unknown), and the downloaded file once ready.
+/// is unknown), byte counts when known, and the downloaded file once ready.
 class AndroidDownload {
-  const AndroidDownload({required this.version, this.progress, this.file});
+  const AndroidDownload({
+    required this.version,
+    this.progress,
+    this.received = 0,
+    this.total = 0,
+    this.file,
+  });
 
   /// The release being downloaded, or already downloaded.
   final String version;
@@ -122,11 +128,34 @@ class AndroidDownload {
   /// 0..1 while downloading, null while the size is unknown.
   final double? progress;
 
+  /// Bytes downloaded so far.
+  final int received;
+
+  /// Total bytes expected, or 0 when unknown.
+  final int total;
+
   /// The downloaded APK's path, once the download finished.
   final String? file;
 
   bool get downloading => file == null;
   bool get ready => file != null;
+}
+
+/// Formats a download's percentage (and megabytes when [total] is known) for
+/// progress indicators, e.g. `42% (16.8 / 40.0 MB)`.
+String formatDownloadProgress(
+  double? progress, {
+  int received = 0,
+  int total = 0,
+}) {
+  if (progress == null) return '';
+  final pct = '${(progress.clamp(0.0, 1.0) * 100).round()}%';
+  if (total > 0) {
+    final doneMb = (received / (1024 * 1024)).toStringAsFixed(1);
+    final totalMb = (total / (1024 * 1024)).toStringAsFixed(1);
+    return '$pct ($doneMb / $totalMb MB)';
+  }
+  return pct;
 }
 
 /// Downloads [url] into [file], reporting 0..1 progress (never while the
@@ -137,10 +166,12 @@ Future<void> downloadUpdateFile(
   String url,
   File file, {
   void Function(double? progress)? onProgress,
+  void Function(int received, int total)? onBytes,
   String? proxy,
 }) async {
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
+    ..autoUncompress = false
     ..findProxy = (_) => proxy == null ? 'DIRECT' : 'PROXY $proxy; DIRECT';
   try {
     final req = await client.getUrl(Uri.parse(url));
@@ -151,21 +182,36 @@ Future<void> downloadUpdateFile(
         uri: Uri.parse(url),
       );
     }
-    final total = res.contentLength;
+    final total = res.contentLength > 0
+        ? res.contentLength
+        : (int.tryParse(res.headers.value(HttpHeaders.contentLengthHeader) ?? '') ??
+              -1);
     var received = 0;
     var notified = -1.0;
+    var lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
     final sink = file.openWrite();
     try {
       await for (final chunk in res) {
         received += chunk.length;
         sink.add(chunk);
-        if (onProgress != null && total > 0) {
-          final progress = received / total;
-          if (progress - notified >= 0.01 || progress >= 1) {
+        final now = DateTime.now();
+        final shouldNotifyTime = now.difference(lastNotify).inMilliseconds >= 100;
+        if (total > 0) {
+          final progress = (received / total).clamp(0.0, 1.0);
+          if (progress - notified >= 0.005 || shouldNotifyTime || progress >= 1) {
             notified = progress;
-            onProgress(progress);
+            lastNotify = now;
+            onProgress?.call(progress);
+            onBytes?.call(received, total);
           }
+        } else if (shouldNotifyTime) {
+          lastNotify = now;
+          onBytes?.call(received, 0);
         }
+      }
+      if (total > 0 && notified < 1) {
+        onProgress?.call(1);
+        onBytes?.call(received, total);
       }
     } finally {
       await sink.close();
@@ -266,6 +312,11 @@ abstract final class Updates {
   /// Whether the first status since the start was looked at.
   static bool _started = false;
 
+  /// Active Android APK download future, reused so a manual tap joins an
+  /// in-flight background download instead of racing on the same file.
+  static Future<String?>? _androidDownloadTask;
+  static String? _androidDownloadVersion;
+
   /// When automatic updates last asked to download each version in this
   /// run, so a failed one waits [retryAfter] before it is asked again.
   static final _downloadsAsked = <String, DateTime>{};
@@ -308,6 +359,8 @@ abstract final class Updates {
     _timer?.cancel();
     _core?.removeListener(_onStatus);
     _first = _timer = _core = _settings = _wanted = _userAsked = null;
+    _androidDownloadTask = null;
+    _androidDownloadVersion = null;
     retryAfter = const Duration(hours: 1);
     _started = false;
     _startArgs = const [];
@@ -445,15 +498,26 @@ abstract final class Updates {
     }
   }
 
-  /// The Update button on Android: opens Android's installer for an APK
-  /// already downloaded for [release], or downloads it first.
+  /// The Update button on Android: awaits an active download or opens
+  /// Android's installer for an APK already downloaded for [release], or
+  /// downloads it first.
   static Future<void> _updateAndroid(Release release) async {
+    final active = _androidDownloadTask;
+    if (active != null && _androidDownloadVersion == release.version) {
+      final file = await active;
+      if (file == null) return;
+      await _installAndroidApk(file);
+      return;
+    }
     try {
       final file = await _androidApkFile(release.version);
       if (await file.exists()) {
+        final size = await file.length().catchError((_) => 0);
         androidDownload.value = AndroidDownload(
           version: release.version,
           progress: 1,
+          received: size,
+          total: size,
           file: file.path,
         );
         await _installAndroidApk(file.path);
@@ -478,8 +542,25 @@ abstract final class Updates {
 
   /// Downloads [release]'s APK into the app's cache and reports its
   /// progress; the file's path, or null when it failed ([failure] says
-  /// why).
-  static Future<String?> _downloadAndroidApk(Release release) async {
+  /// why). Reuses an active download for the same version.
+  static Future<String?> _downloadAndroidApk(Release release) {
+    final active = _androidDownloadTask;
+    if (active != null && _androidDownloadVersion == release.version) {
+      return active;
+    }
+    _androidDownloadVersion = release.version;
+    final task = _runAndroidApkDownload(release);
+    _androidDownloadTask = task;
+    task.whenComplete(() {
+      if (identical(_androidDownloadTask, task)) {
+        _androidDownloadTask = null;
+        _androidDownloadVersion = null;
+      }
+    });
+    return task;
+  }
+
+  static Future<String?> _runAndroidApkDownload(Release release) async {
     final String url;
     try {
       url = await downloadUrl(release);
@@ -507,15 +588,21 @@ abstract final class Updates {
       version: release.version,
       progress: null,
     );
+    var lastProgress = 0.0;
     try {
       await downloadUpdateFile(
         url,
         file,
         proxy: updateProxy(_core?.status),
         onProgress: (progress) {
+          if (progress != null) lastProgress = progress;
+        },
+        onBytes: (received, total) {
           androidDownload.value = AndroidDownload(
             version: release.version,
-            progress: progress,
+            progress: total > 0 ? lastProgress : null,
+            received: received,
+            total: total,
           );
         },
       );
@@ -524,9 +611,12 @@ abstract final class Updates {
       androidDownload.value = null;
       return null;
     }
+    final size = await file.length().catchError((_) => 0);
     androidDownload.value = AndroidDownload(
       version: release.version,
       progress: 1,
+      received: size,
+      total: size,
       file: file.path,
     );
     return file.path;

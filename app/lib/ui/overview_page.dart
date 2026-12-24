@@ -144,34 +144,53 @@ bool _wasConnected = false;
       builder: (dialogContext) {
         return Directionality(
           textDirection: TextDirection.rtl,
-          child: PopScope(
-            canPop: !mandatory,
-            child: ListenableBuilder(
-              listenable: Listenable.merge([
-                widget.core,
-                Updates.androidDownload,
-                Updates.failure,
-              ]),
-              builder: (context, _) {
-                final update = widget.core.status?.update;
-                final mine = update != null && update.version == release.version;
-                final downloading = mine && update.downloading;
-                final installing = mine && update.installing;
-                // Android's core does not update itself: the app downloads
-                // the APK itself, and its progress shows here too.
-                final android = Updates.androidDownload.value;
-                final androidDownloading = android != null &&
-                    android.version == release.version &&
-                    android.downloading;
-                final busy = downloading || installing || androidDownloading;
-                final progress = androidDownloading
-                    ? android.progress
-                    : downloading
-                    ? update.progress
-                    : null;
-                final failure = Updates.failure.value;
+          child: ListenableBuilder(
+            listenable: Listenable.merge([
+              widget.core,
+              Updates.androidDownload,
+              Updates.failure,
+            ]),
+            builder: (context, _) {
+              final update = widget.core.status?.update;
+              final mine = update != null && update.version == release.version;
+              final downloading = mine && update.downloading;
+              final installing = mine && update.installing;
+              // Android's core does not update itself: the app downloads
+              // the APK itself, and its progress shows here too.
+              final android = Updates.androidDownload.value;
+              final androidMine =
+                  android != null && android.version == release.version;
+              final androidDownloading = androidMine && android.downloading;
+              final androidReady = androidMine && android.ready;
+              final busy = downloading || installing || androidDownloading;
+              final progress = androidDownloading
+                  ? android.progress
+                  : downloading
+                  ? update.progress
+                  : null;
+              final received = androidDownloading
+                  ? android.received
+                  : downloading
+                  ? update.done
+                  : 0;
+              final total = androidDownloading
+                  ? android.total
+                  : downloading
+                  ? update.total
+                  : 0;
+              final progressInfo = formatDownloadProgress(
+                progress,
+                received: received,
+                total: total,
+              );
+              final pct = progress != null
+                  ? '${(progress.clamp(0.0, 1.0) * 100).round()}%'
+                  : '';
+              final failure = Updates.failure.value;
 
-                return Dialog(
+              return PopScope(
+                canPop: !mandatory && !busy,
+                child: Dialog(
                   backgroundColor: const Color(0xFF191C32),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(24),
@@ -237,12 +256,18 @@ bool _wasConnected = false;
                               borderRadius: BorderRadius.circular(6),
                               child: LinearProgressIndicator(
                                 value: progress,
+                                minHeight: 6,
+                                backgroundColor: Colors.white.withValues(
+                                  alpha: 0.12,
+                                ),
                               ),
                             ),
                             const SizedBox(height: 6),
                             Text(
                               downloading || androidDownloading
-                                  ? 'در حال دانلود نسخه ${release.version}...'
+                                  ? (progressInfo.isEmpty
+                                        ? 'در حال دانلود نسخه ${release.version}...'
+                                        : 'در حال دانلود نسخه ${release.version}… ${ltr(progressInfo)}')
                                   : 'در حال نصب نسخه ${release.version}...',
                               style: const TextStyle(
                                 color: Color(0xFFB3B8D0),
@@ -277,14 +302,17 @@ bool _wasConnected = false;
                               FilledButton(
                                 onPressed: busy
                                     ? null
-                                    : () {
-                                        Updates.update(release);
-                                        if (!mandatory) {
-                                          Navigator.of(dialogContext).pop();
-                                        }
-                                      },
+                                    : () => Updates.update(release),
                                 child: Text(
-                                  mandatory
+                                  downloading || androidDownloading
+                                      ? (pct.isEmpty
+                                            ? 'در حال دانلود…'
+                                            : 'در حال دانلود… ${ltr(pct)}')
+                                      : installing
+                                      ? 'در حال نصب…'
+                                      : androidReady
+                                      ? 'نصب'
+                                      : mandatory
                                       ? 'به‌روزرسانی و نصب مستقیم'
                                       : 'به‌روزرسانی و نصب',
                                 ),
@@ -295,9 +323,9 @@ bool _wasConnected = false;
                       ),
                     ),
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         );
       },
@@ -735,25 +763,24 @@ class _DesktopHome extends StatelessWidget {
             busy: core.switchingProxy,
             connecting: confirming || status.state.phase == Phase.starting,
             tooltip: on ? l.tapToDisconnect : l.tapToConnect,
-            // No account yet (and not in WARP-only mode): open accounts.
-            onPressed: () => (status.totalAccounts == 0 && !status.warpOnly)
+            // No account yet and no WARP engine: open accounts.
+            onPressed: () =>
+                (status.totalAccounts == 0 &&
+                    !status.warpOnly &&
+                    !status.warpAvailable)
                 ? _openAccounts(context, core, settings, onOpenAccounts)
                 : runShowingErrors(context, () => _power(!on)),
           ),
         ),
-        if (status.totalAccounts == 0 && !status.warpOnly && status.warpAvailable) ...[
+        if (!on &&
+            !confirming &&
+            status.totalAccounts == 0 &&
+            !status.warpOnly &&
+            status.warpAvailable) ...[
           const SizedBox(height: 10),
           Center(
             child: FilledButton.tonalIcon(
-              onPressed: () => runShowingErrors(context, () async {
-                await core.editSettings((config) {
-                  final network = config['network'];
-                  if (network is Map<String, Object?>) {
-                    network['warp_only'] = true;
-                  }
-                });
-                await _power(true);
-              }),
+              onPressed: () => runShowingErrors(context, () => _power(true)),
               icon: const Icon(Icons.bolt_rounded, size: 18),
               label: Text(
                 Localizations.localeOf(context).languageCode == 'fa'
@@ -1618,28 +1645,25 @@ class _PhoneHome extends StatelessWidget {
                   busy: core.switchingProxy,
                   connecting: connecting,
                   tooltip: press,
-                  // No account yet (and not in WARP-only mode): open accounts.
+                  // No account yet and no WARP engine: open accounts.
                   onPressed: () =>
-                      (status.totalAccounts == 0 && !status.warpOnly)
+                      (status.totalAccounts == 0 &&
+                          !status.warpOnly &&
+                          !status.warpAvailable)
                       ? _openAccounts(context, core, settings, onOpenAccounts)
                       : runShowingErrors(context, () => _toggle(on)),
                 ),
               ),
-              if (status.totalAccounts == 0 &&
+              if (!on &&
+                  !connecting &&
+                  status.totalAccounts == 0 &&
                   !status.warpOnly &&
                   status.warpAvailable) ...[
                 const SizedBox(height: 10),
                 Center(
                   child: FilledButton.tonalIcon(
-                    onPressed: () => runShowingErrors(context, () async {
-                      await core.editSettings((config) {
-                        final network = config['network'];
-                        if (network is Map<String, Object?>) {
-                          network['warp_only'] = true;
-                        }
-                      });
-                      await _toggle(false);
-                    }),
+                    onPressed: () =>
+                        runShowingErrors(context, () => _toggle(false)),
                     icon: const Icon(Icons.bolt_rounded, size: 18),
                     label: Text(
                       Localizations.localeOf(context).languageCode == 'fa'
@@ -3321,10 +3345,17 @@ class _UpdateNotice extends StatelessWidget {
           final android = Updates.androidDownload.value;
           if (android != null && android.version == release.version) {
             if (android.downloading) {
+              final info = formatDownloadProgress(
+                android.progress,
+                received: android.received,
+                total: android.total,
+              );
               return _UpdateBanner(
                 palette: palette,
                 icon: Icons.downloading_rounded,
-                text: l.updateDownloading(release.version),
+                text: info.isEmpty
+                    ? l.updateDownloading(release.version)
+                    : '${l.updateDownloading(release.version)} ${ltr(info)}',
                 busy: true,
                 progress: android.progress,
               );
@@ -3395,11 +3426,20 @@ class _UpdateNotice extends StatelessWidget {
       // failed: the notice says when it is ready (Updates.userAsked).
       final asked = Updates.userAsked(release.version);
       if (mine && (update.installing || update.downloading && asked)) {
+        final info = update.downloading
+            ? formatDownloadProgress(
+                update.progress,
+                received: update.done,
+                total: update.total,
+              )
+            : '';
         return _UpdateBanner(
           palette: palette,
           icon: Icons.downloading_rounded,
           text: update.downloading
-              ? l.updateDownloading(release.version)
+              ? (info.isEmpty
+                    ? l.updateDownloading(release.version)
+                    : '${l.updateDownloading(release.version)} ${ltr(info)}')
               : l.updateInstalling(release.version),
           busy: true,
           progress: update.downloading ? update.progress : null,
@@ -3530,7 +3570,7 @@ class _UpdateBanner extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(4),
                                   child: LinearProgressIndicator(
                                     value: progress,
-                                    minHeight: 4,
+                                    minHeight: 5,
                                     color: color,
                                     backgroundColor: color.withValues(
                                       alpha: 0.2,

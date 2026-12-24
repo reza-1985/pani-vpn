@@ -49,6 +49,9 @@ var (
 	// and it ends when another location is chosen, the proxy is turned
 	// off, or the core starts again.
 	warpChosen atomic.Bool
+	// warpOnlySession is set while the running engine connected through
+	// WARP alone (either explicitly or automatically with no accounts).
+	warpOnlySession atomic.Bool
 )
 
 const (
@@ -85,6 +88,13 @@ func warpOnly(n config.Network) bool {
 	return (n.WarpOnly || warpChosen.Load()) && warp.Available()
 }
 
+// autoWarpOnly reports whether everything goes through WARP alone now:
+// either explicitly chosen (warpOnly) or automatically because no Mozilla
+// account has been added yet.
+func (d *Daemon) autoWarpOnly(n config.Network) bool {
+	return warpOnly(n) || (d.mgr != nil && d.mgr.Len() == 0 && warp.Available())
+}
+
 // chooseWarp chooses WARP for now (warpChosen), or leaves it, and connects
 // again on the choice when it changed.
 func (d *Daemon) chooseWarp(on bool) error {
@@ -108,7 +118,7 @@ func (d *Daemon) chooseWarp(on bool) error {
 // warpRoute is the upstream proxy the resolver should use: the WARP engine
 // while WARP carries the connections, else the user's own (or none).
 func warpRoute(n config.Network) (kind, address, username, password string, viaWarp bool) {
-	if (warpWanted(n) || warpOnly(n)) && warpActive.Load() {
+	if (warpWanted(n) || warpOnly(n) || warpOnlySession.Load()) && warpActive.Load() {
 		if addr := warp.Default.Address(); addr != "" {
 			return config.UpstreamSOCKS5, addr, "", "", true
 		}
@@ -236,6 +246,7 @@ func (d *Daemon) useWarp(ctx context.Context, n config.Network) bool {
 		return false
 	}
 	warpActive.Store(true)
+	warpOnlySession.Store(true)
 	if err := configureAPIRelay(n); err != nil {
 		logx.Warn("WARP: routing through it failed err=%s", logx.Err(err))
 		warpActive.Store(false)
@@ -762,7 +773,7 @@ func (d *Daemon) warpReady() {
 	if engine == nil {
 		return
 	}
-	if !warpOnly(d.config().Network) {
+	if !d.autoWarpOnly(d.config().Network) {
 		d.mu.Lock()
 		failed := d.lastTest != nil && !d.lastTest.OK
 		d.mu.Unlock()
@@ -793,6 +804,7 @@ func (d *Daemon) connectWarpOnly(ctx context.Context, e *proxyEngine) (*proxy.Co
 		return nil, fmt.Errorf("WARP did not connect: %w", err)
 	}
 	warpActive.Store(true)
+	warpOnlySession.Store(true)
 	if err := configureAPIRelay(n); err != nil {
 		return nil, err
 	}

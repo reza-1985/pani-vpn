@@ -107,7 +107,7 @@ func configureAPIRelay(n config.Network) error {
 	// when WARP alone is used.
 	if viaWarp {
 		proxy.SetWarpDial(warpDialer(proxyAddress))
-		proxy.SetWarpUDP(warpUDPOpener(proxyAddress), warpOnly(n))
+		proxy.SetWarpUDP(warpUDPOpener(proxyAddress), warpOnly(n) || warpOnlySession.Load())
 	} else {
 		proxy.SetWarpDial(nil)
 		proxy.SetWarpUDP(nil, false)
