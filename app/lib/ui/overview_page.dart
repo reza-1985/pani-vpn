@@ -735,12 +735,34 @@ class _DesktopHome extends StatelessWidget {
             busy: core.switchingProxy,
             connecting: confirming || status.state.phase == Phase.starting,
             tooltip: on ? l.tapToDisconnect : l.tapToConnect,
-            // No account yet: the accounts page, which explains them.
-            onPressed: () => status.totalAccounts == 0
+            // No account yet (and not in WARP-only mode): open accounts.
+            onPressed: () => (status.totalAccounts == 0 && !status.warpOnly)
                 ? _openAccounts(context, core, settings, onOpenAccounts)
                 : runShowingErrors(context, () => _power(!on)),
           ),
         ),
+        if (status.totalAccounts == 0 && !status.warpOnly && status.warpAvailable) ...[
+          const SizedBox(height: 10),
+          Center(
+            child: FilledButton.tonalIcon(
+              onPressed: () => runShowingErrors(context, () async {
+                await core.editSettings((config) {
+                  final network = config['network'];
+                  if (network is Map<String, Object?>) {
+                    network['warp_only'] = true;
+                  }
+                });
+                await _power(true);
+              }),
+              icon: const Icon(Icons.bolt_rounded, size: 18),
+              label: Text(
+                Localizations.localeOf(context).languageCode == 'fa'
+                    ? 'اتصال رایگان بدون اکانت (WARP)'
+                    : 'Free Connect (No Account · WARP)',
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
     AnimatedOpacity(opacity: (connected && !core.switchingProxy && !(confirming || status.state.phase == Phase.starting)) ? 0.0 : 1.0, duration: const Duration(milliseconds: 450), child:     Text(
           confirming
@@ -1596,13 +1618,37 @@ class _PhoneHome extends StatelessWidget {
                   busy: core.switchingProxy,
                   connecting: connecting,
                   tooltip: press,
-                  // No account yet: the accounts page, which explains
-                  // them and links to Mozilla's sign-up.
-                  onPressed: () => status.totalAccounts == 0
+                  // No account yet (and not in WARP-only mode): open accounts.
+                  onPressed: () =>
+                      (status.totalAccounts == 0 && !status.warpOnly)
                       ? _openAccounts(context, core, settings, onOpenAccounts)
                       : runShowingErrors(context, () => _toggle(on)),
                 ),
               ),
+              if (status.totalAccounts == 0 &&
+                  !status.warpOnly &&
+                  status.warpAvailable) ...[
+                const SizedBox(height: 10),
+                Center(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => runShowingErrors(context, () async {
+                      await core.editSettings((config) {
+                        final network = config['network'];
+                        if (network is Map<String, Object?>) {
+                          network['warp_only'] = true;
+                        }
+                      });
+                      await _toggle(false);
+                    }),
+                    icon: const Icon(Icons.bolt_rounded, size: 18),
+                    label: Text(
+                      Localizations.localeOf(context).languageCode == 'fa'
+                          ? 'اتصال رایگان بدون اکانت (WARP)'
+                          : 'Free Connect (No Account · WARP)',
+                    ),
+                  ),
+                ),
+              ],
               SizedBox(height: short ? 8 : 14),
              AnimatedOpacity(opacity: (connected && !core.switchingProxy && !connecting) ? 0.0 : 1.0, duration: const Duration(milliseconds: 450), child:  Text(
                 label,

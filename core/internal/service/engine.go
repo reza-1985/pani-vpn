@@ -80,13 +80,15 @@ func (d *Daemon) startEngine() (*proxyEngine, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d.mgr.Len() == 0 {
-		_ = ln.Close()
-		return nil, errNoAccounts
-	}
-	if _, err := d.mgr.Candidate(nil); err != nil {
-		_ = ln.Close()
-		return nil, err
+	if !warpOnly(cfg.Network) {
+		if d.mgr.Len() == 0 {
+			_ = ln.Close()
+			return nil, errNoAccounts
+		}
+		if _, err := d.mgr.Candidate(nil); err != nil {
+			_ = ln.Close()
+			return nil, err
+		}
 	}
 
 	engine := &proxyEngine{
@@ -143,6 +145,9 @@ func chosenCountry(p config.Proxy) bool {
 // wake: the configured server, or the persisted choice when it suits the
 // configured country. It reads only local files.
 func (d *Daemon) expectedSelection(cfg config.Config) (proxy.Candidate, string) {
+	if warpOnly(cfg.Network) {
+		return proxy.Candidate{Addr: "warp", CountryName: "WARP"}, "warp_only"
+	}
 	if server := strings.TrimSpace(cfg.Proxy.Server); server != "" {
 		return proxy.Candidate{Addr: server}, "configured_proxy"
 	}
