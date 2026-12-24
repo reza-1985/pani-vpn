@@ -38,20 +38,51 @@ LAN_IF=$LAN_IF
 EOF
 }
 
+log_err() {
+    logger -t pani-vpn -p daemon.err "$1" 2>/dev/null || true
+    echo "pani-vpn: ERROR: $1" >&2
+}
+
+ip_is_iproute2() {
+    "$1" -V 2>&1 | grep -qi 'iproute2'
+}
+
+resolve_ip_bin() {
+    if [ -x /usr/libexec/ip-full ]; then
+        IP_BIN="/usr/libexec/ip-full"
+        IP_KIND="ip-full"
+        return 0
+    fi
+    _ip_path=$(command -v ip 2>/dev/null || true)
+    if [ -n "$_ip_path" ] && ip_is_iproute2 "$_ip_path"; then
+        IP_BIN="$_ip_path"
+        if "$_ip_path" tuntap help 2>&1 | grep -qi 'Usage'; then
+            IP_KIND="ip-full"
+        else
+            IP_KIND="iproute2"
+        fi
+        return 0
+    fi
+    IP_BIN="${_ip_path:-ip}"
+    IP_KIND="busybox"
+    return 1
+}
+
 cleanup_tun_net() {
-    ip rule del fwmark 0x1 lookup main pref 150 2>/dev/null || true
-    ip rule del fwmark 0x2 lookup "$RT_TABLE" pref 180 2>/dev/null || true
-    ip rule del iif "$LAN_IF" lookup "$RT_TABLE" pref 200 2>/dev/null || true
-    ip route del 198.18.0.0/15 dev "$TUN_DEV" 2>/dev/null || true
-    ip route flush table "$RT_TABLE" 2>/dev/null || true
+    resolve_ip_bin || true
+    "$IP_BIN" rule del fwmark 0x1 lookup main pref 150 2>/dev/null || true
+    "$IP_BIN" rule del fwmark 0x2 lookup "$RT_TABLE" pref 180 2>/dev/null || true
+    "$IP_BIN" rule del iif "$LAN_IF" lookup "$RT_TABLE" pref 200 2>/dev/null || true
+    "$IP_BIN" route del 198.18.0.0/15 dev "$TUN_DEV" 2>/dev/null || true
+    "$IP_BIN" route flush table "$RT_TABLE" 2>/dev/null || true
     nft delete table ip "$NFT_TABLE" 2>/dev/null || true
     nft delete table inet "$NFT_TABLE" 2>/dev/null || true
     # Remove any rules we inserted into OpenWrt's fw4 forward chain
     for h in $(nft -a list chain inet fw4 forward 2>/dev/null | sed -n 's/.*comment "pani-vpn-tun" # handle \([0-9]*\).*/\1/p'); do
         nft delete rule inet fw4 forward handle "$h" 2>/dev/null || true
     done
-    ip link set "$TUN_DEV" down 2>/dev/null || true
-    ip tuntap del dev "$TUN_DEV" mode tun 2>/dev/null || true
+    "$IP_BIN" link set "$TUN_DEV" down 2>/dev/null || true
+    "$IP_BIN" tuntap del dev "$TUN_DEV" mode tun 2>/dev/null || true
 }
 
 setup_tun_net() {
@@ -84,17 +115,25 @@ EOF
 }
 
 apply_tun_routes() {
+    resolve_ip_bin || true
+    if [ "$IP_KIND" != "ip-full" ]; then
+        log_err "ip-full (iproute2) not detected (found: $IP_BIN [$IP_KIND]). Policy routing table $RT_TABLE may fail! Run: apk update && apk add ip-full (OpenWrt 25.12+) or opkg update && opkg install ip-full (older OpenWrt)."
+    fi
+
     # Wait up to 8s for hev-socks5-tunnel to create $TUN_DEV
     local i=0
     while [ "$i" -lt 16 ]; do
-        ip link show "$TUN_DEV" >/dev/null 2>&1 && break
+        "$IP_BIN" link show "$TUN_DEV" >/dev/null 2>&1 && break
         sleep 0.5
         i=$((i + 1))
     done
-    ip link show "$TUN_DEV" >/dev/null 2>&1 || return 1
+    if ! "$IP_BIN" link show "$TUN_DEV" >/dev/null 2>&1; then
+        log_err "TUN device $TUN_DEV did not appear within 8s"
+        return 1
+    fi
 
-    ip addr replace "$TUN_ADDR" dev "$TUN_DEV" 2>/dev/null || true
-    ip link set "$TUN_DEV" up
+    _err=$("$IP_BIN" addr replace "$TUN_ADDR" dev "$TUN_DEV" 2>&1) || log_err "ip addr replace $TUN_ADDR dev $TUN_DEV failed: $_err"
+    _err=$("$IP_BIN" link set "$TUN_DEV" up 2>&1) || log_err "ip link set $TUN_DEV up failed: $_err"
 
     # Disable reverse-path filtering so policy-routed TUN packets aren't dropped
     for f in /proc/sys/net/ipv4/conf/all/rp_filter /proc/sys/net/ipv4/conf/default/rp_filter "/proc/sys/net/ipv4/conf/$LAN_IF/rp_filter" "/proc/sys/net/ipv4/conf/$TUN_DEV/rp_filter"; do
@@ -102,18 +141,32 @@ apply_tun_routes() {
     done
 
     # Bypass LAN/private subnets in table 100, route all other LAN traffic via $TUN_DEV
-    ip route flush table "$RT_TABLE" 2>/dev/null || true
+    _err=$("$IP_BIN" route flush table "$RT_TABLE" 2>&1) || log_err "ip route flush table $RT_TABLE failed: $_err"
     for net in 10.0.0.0/8 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4; do
-        ip route replace "$net" dev "$LAN_IF" table "$RT_TABLE" 2>/dev/null || true
+        _err=$("$IP_BIN" route replace "$net" dev "$LAN_IF" table "$RT_TABLE" 2>&1) || log_err "ip route replace $net dev $LAN_IF table $RT_TABLE failed: $_err"
     done
     # Keep router's own local addresses in local table (main lookup priority is below local)
-    ip route replace default dev "$TUN_DEV" table "$RT_TABLE"
-    ip route replace 198.18.0.0/15 dev "$TUN_DEV" 2>/dev/null || true
-    ip rule add fwmark 0x1 lookup main pref 150 2>/dev/null || true
+    _err=$("$IP_BIN" route replace default dev "$TUN_DEV" table "$RT_TABLE" 2>&1) || log_err "ip route replace default dev $TUN_DEV table $RT_TABLE failed: $_err"
+    _err=$("$IP_BIN" route replace 198.18.0.0/15 dev "$TUN_DEV" 2>&1) || log_err "ip route replace 198.18.0.0/15 dev $TUN_DEV failed: $_err"
+    _err=$("$IP_BIN" rule add fwmark 0x1 lookup main pref 150 2>&1) || log_err "ip rule add fwmark 0x1 lookup main pref 150 failed: $_err"
     if [ "$ROUTER_VPN" = "1" ]; then
-        ip rule add fwmark 0x2 lookup "$RT_TABLE" pref 180 2>/dev/null || true
+        _err=$("$IP_BIN" rule add fwmark 0x2 lookup "$RT_TABLE" pref 180 2>&1) || log_err "ip rule add fwmark 0x2 lookup $RT_TABLE pref 180 failed: $_err"
     fi
-    ip rule add iif "$LAN_IF" lookup "$RT_TABLE" pref 200 2>/dev/null || true
+    _err=$("$IP_BIN" rule add iif "$LAN_IF" lookup "$RT_TABLE" pref 200 2>&1) || log_err "ip rule add iif $LAN_IF lookup $RT_TABLE pref 200 failed: $_err"
+
+    # Verify table 100 actually contains a default route and policy rule is installed
+    _route_ok=1
+    if ! "$IP_BIN" route show table "$RT_TABLE" 2>/dev/null | grep -q '^default '; then
+        log_err "Routing table $RT_TABLE has NO default route via $TUN_DEV (ip: $IP_BIN [$IP_KIND])! Raw IP traffic will bypass VPN and leak to WAN. Fix: apk update && apk add ip-full && /etc/init.d/pani-vpn restart"
+        _route_ok=0
+    fi
+    if ! "$IP_BIN" rule show 2>/dev/null | grep -q "lookup $RT_TABLE"; then
+        log_err "Policy rule 'lookup $RT_TABLE' is missing (ip: $IP_BIN [$IP_KIND])! LAN traffic will bypass VPN."
+        _route_ok=0
+    fi
+    if [ "$_route_ok" -eq 1 ]; then
+        logger -t pani-vpn -p daemon.info "LAN TUN routes applied successfully (table $RT_TABLE default dev $TUN_DEV, ip: $IP_BIN [$IP_KIND])." 2>/dev/null || true
+    fi
 
     # Allow forwarding between $LAN_IF and $TUN_DEV inside OpenWrt's fw4 forward chain
     # (in nftables, a separate base chain at priority -5 does NOT bypass fw4's
@@ -174,6 +227,7 @@ table inet $NFT_TABLE {
     }
 }
 EOF
+    [ "$_route_ok" -eq 1 ]
 }
 
 start_service() {
@@ -243,9 +297,21 @@ router_off() {
 
 status_detail() {
     load_conf
+    resolve_ip_bin || true
     echo "ENABLE_TUN=$ENABLE_TUN ROUTER_VPN=$ROUTER_VPN PROXY_PORT=$PROXY_PORT LAN_IF=$LAN_IF"
+    echo "IP_BIN=$IP_BIN ($IP_KIND)"
     pgrep -a pani-vpn-core || echo "pani-vpn-core: stopped"
     pgrep -a aether || echo "aether: stopped"
     pgrep -a hev-socks5-tunnel || echo "hev-socks5-tunnel: stopped"
-    ip -br addr show "$TUN_DEV" 2>/dev/null || echo "TUN $TUN_DEV: down"
+    "$IP_BIN" -br addr show "$TUN_DEV" 2>/dev/null || echo "TUN $TUN_DEV: down"
+    echo "--- table $RT_TABLE ---"
+    _tbl=$("$IP_BIN" route show table "$RT_TABLE" 2>&1 || true)
+    if [ -n "$_tbl" ]; then
+        echo "$_tbl"
+        echo "$_tbl" | grep -q '^default ' || echo "WARNING: table $RT_TABLE is missing a default route!"
+    else
+        echo "EMPTY (WARNING: raw IP traffic will bypass VPN! Install ip-full if missing.)"
+    fi
+    echo "--- ip rules ---"
+    "$IP_BIN" rule show 2>&1 | grep -E "lookup ($RT_TABLE|main)|pref (150|180|200)" || echo "No Pani VPN ip rules found."
 }

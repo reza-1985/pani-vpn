@@ -59,7 +59,47 @@ echo "Installing Pani VPN for OpenWrt (${ARCH})..."
 mkdir -p "$APP_DIR" "$DATA_DIR" \
     /usr/share/luci/menu.d /usr/share/rpcd/acl.d /usr/libexec/rpcd /www/luci-static/resources/view/pani-vpn
 
+has_ip_full() {
+    if [ -x /usr/libexec/ip-full ]; then
+        return 0
+    fi
+    _ip_bin=$(command -v ip 2>/dev/null || true)
+    if [ -n "$_ip_bin" ] && "$_ip_bin" -V 2>&1 | grep -qi 'iproute2' && "$_ip_bin" tuntap help 2>&1 | grep -qi 'Usage'; then
+        return 0
+    fi
+    return 1
+}
+
+ensure_ip_full() {
+    if has_ip_full; then
+        echo "Verified ip-full (iproute2) is installed."
+        return 0
+    fi
+    echo "Installing ip-full (required for LAN TUN policy routing table 100)..."
+    if command -v apk >/dev/null 2>&1; then
+        if ! (apk update && apk add ip-full); then
+            echo "WARNING: Could not install ip-full via apk. Run manually: apk update && apk add ip-full" >&2
+            return 1
+        fi
+    elif command -v opkg >/dev/null 2>&1; then
+        if ! (opkg update && opkg install ip-full); then
+            echo "WARNING: Could not install ip-full via opkg. Run manually: opkg update && opkg install ip-full" >&2
+            return 1
+        fi
+    else
+        echo "WARNING: Neither apk nor opkg found; please install ip-full (iproute2) manually for LAN TUN." >&2
+        return 1
+    fi
+    if has_ip_full; then
+        echo "Successfully installed ip-full (iproute2)."
+        return 0
+    fi
+    echo "WARNING: ip-full installation completed, but iproute2 binary was not detected." >&2
+    return 1
+}
+
 /etc/init.d/pani-vpn stop 2>/dev/null || true
+ensure_ip_full || true
 
 cp -f "$SRC_DIR/pani-vpn-core" "$APP_DIR/pani-vpn-core"
 cp -f "$SRC_DIR/aether" "$APP_DIR/aether"

@@ -42,7 +42,11 @@ var I18N = {
 		downloading: 'Downloading and installing v%s...',
 		ok: 'OK',
 		coreStoppedWarn: 'Pani VPN core is currently stopped. Click "Turn On" above to start it.',
-		httpsWarn: 'LuCI is open over HTTPS, so browsers block embedded HTTP iframes. Open LuCI via HTTP or click below:'
+		httpsWarn: 'LuCI is open over HTTPS, so browsers block embedded HTTP iframes. Open LuCI via HTTP or click below:',
+		ipFullBadge: 'ip-full missing',
+		rtTableBadge: 'Route error (table 100)',
+		ipFullMissingWarn: 'Warning: ip-full (iproute2) is not installed (%s detected). LAN TUN policy routing (table 100) will stay empty and raw IP traffic (e.g. Telegram Desktop) will leak outside the VPN. Run: apk update && apk add ip-full && /etc/init.d/pani-vpn restart (or opkg update && opkg install ip-full).',
+		rtTableMissingWarn: 'Warning: Routing table 100 has no default route via pani0. Raw IP traffic is bypassing the VPN! Check logread -e pani-vpn or run /etc/init.d/pani-vpn status_detail.'
 	},
 	fa: {
 		coreOn: 'هسته: فعال',
@@ -72,7 +76,11 @@ var I18N = {
 		downloading: 'در حال دانلود و نصب نسخه v%s...',
 		ok: 'تأیید',
 		coreStoppedWarn: 'هسته Pani VPN متوقف است. برای شروع، دکمه «شروع هسته» را بزنید.',
-		httpsWarn: 'پنل LuCI با HTTPS باز شده و مرورگر نمایش iframe را مسدود کرده است. از لینک زیر استفاده کنید:'
+		httpsWarn: 'پنل LuCI با HTTPS باز شده و مرورگر نمایش iframe را مسدود کرده است. از لینک زیر استفاده کنید:',
+		ipFullBadge: 'ip-full نصب نیست',
+		rtTableBadge: 'خطای مسیر (جدول ۱۰۰)',
+		ipFullMissingWarn: 'هشدار: بسته ip-full (iproute2) نصب نیست (نسخه فعلی: %s). جدول مسیریابی ۱۰۰ برای تونل LAN خالی می‌ماند و ترافیک IP خام (مثل تلگرام دسکتاپ) مستقیم خارج می‌شود. دستور رفع مشکل: apk update && apk add ip-full && /etc/init.d/pani-vpn restart (یا opkg update && opkg install ip-full).',
+		rtTableMissingWarn: 'هشدار: جدول مسیریابی ۱۰۰ مسیر پیش‌فرض (default) روی pani0 ندارد و ترافیک IP خام از VPN عبور نمی‌کند! خروجی logread -e pani-vpn یا /etc/init.d/pani-vpn status_detail را بررسی کنید.'
 	}
 };
 
@@ -140,6 +148,9 @@ return view.extend({
 					ui.addNotification(null, E('p', res.error || 'Action failed'), 'error');
 					return;
 				}
+				if (res && res.warning) {
+					ui.addNotification(null, E('p', res.warning), 'warning');
+				}
 				window.setTimeout(function() {
 					ui.hideModal();
 					window.location.reload();
@@ -196,6 +207,9 @@ return view.extend({
 
 		var verLabel = st.version ? ('v' + st.version + (st.arch ? ' (' + st.arch + ')' : '')) : '';
 
+		var tunHealthy = !(st.tun_enabled && (st.ip_full === false || st.rt_table_ok === false));
+		var warnBadgeStyle = 'display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-weight:600;font-size:12px;background:rgba(234,179,8,0.18);color:#facc15;border:1px solid rgba(250,204,21,0.4);';
+
 		var controls = E('div', {
 			'dir': isRtl ? 'rtl' : 'ltr',
 			'style': 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;margin-bottom:12px;border-radius:10px;background:var(--background-color-medium,#1e293b);border:1px solid rgba(148,163,184,0.2);'
@@ -203,7 +217,8 @@ return view.extend({
 			E('div', { 'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;' }, [
 				E('strong', { 'style': 'font-size:15px;' }, 'Pani VPN'),
 				verLabel ? E('span', { 'dir': 'ltr', 'style': 'font-size:12px;opacity:0.7;' }, verLabel) : '',
-				E('span', { 'style': badgeStyle(st.running) }, st.running ? t.coreOn : t.coreOff)
+				E('span', { 'style': badgeStyle(st.running) }, st.running ? t.coreOn : t.coreOff),
+				!tunHealthy ? E('span', { 'style': warnBadgeStyle }, st.ip_full === false ? t.ipFullBadge : t.rtTableBadge) : ''
 			]),
 			E('div', { 'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;' }, [
 				makeSwitch(!!st.tun_enabled, t.lanTun, t.lanTunTip, function() {
@@ -241,6 +256,15 @@ return view.extend({
 			])
 		]);
 
+		var warnings = [];
+		if (st.tun_enabled && st.ip_full === false) {
+			warnings.push(E('div', { 'class': 'alert-message warning', 'dir': isRtl ? 'rtl' : 'ltr', 'style': 'margin-bottom:10px;' },
+				t.ipFullMissingWarn.replace('%s', st.ip_kind || 'busybox')));
+		} else if (st.tun_enabled && st.rt_table_ok === false) {
+			warnings.push(E('div', { 'class': 'alert-message warning', 'dir': isRtl ? 'rtl' : 'ltr', 'style': 'margin-bottom:10px;' },
+				t.rtTableMissingWarn));
+		}
+
 		var body;
 		if (!st.running) {
 			body = E('div', { 'class': 'alert-message warning', 'dir': isRtl ? 'rtl' : 'ltr' }, t.coreStoppedWarn);
@@ -256,7 +280,10 @@ return view.extend({
 			});
 		}
 
-		return E('div', { 'class': 'cbi-map' }, [ controls, body ]);
+		var nodes = [ controls ];
+		for (var wi = 0; wi < warnings.length; wi++) nodes.push(warnings[wi]);
+		nodes.push(body);
+		return E('div', { 'class': 'cbi-map' }, nodes);
 	},
 
 	handleSaveApply: null,

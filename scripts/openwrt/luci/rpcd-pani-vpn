@@ -20,6 +20,47 @@ fetch_text() {
 	fi
 }
 
+ip_is_iproute2() {
+	"$1" -V 2>&1 | grep -qi 'iproute2'
+}
+
+resolve_ip_bin() {
+	if [ -x /usr/libexec/ip-full ]; then
+		IP_BIN="/usr/libexec/ip-full"
+		IP_KIND="ip-full"
+		return 0
+	fi
+	_ip_path=$(command -v ip 2>/dev/null || true)
+	if [ -n "$_ip_path" ] && ip_is_iproute2 "$_ip_path"; then
+		IP_BIN="$_ip_path"
+		if "$_ip_path" tuntap help 2>&1 | grep -qi 'Usage'; then
+			IP_KIND="ip-full"
+		else
+			IP_KIND="iproute2"
+		fi
+		return 0
+	fi
+	IP_BIN="${_ip_path:-ip}"
+	IP_KIND="busybox"
+	return 1
+}
+
+ensure_ip_full() {
+	resolve_ip_bin || true
+	if [ "$IP_KIND" = "ip-full" ]; then
+		return 0
+	fi
+	if command -v apk >/dev/null 2>&1; then
+		(apk update && apk add ip-full) >/dev/null 2>&1 || return 1
+	elif command -v opkg >/dev/null 2>&1; then
+		(opkg update && opkg install ip-full) >/dev/null 2>&1 || return 1
+	else
+		return 1
+	fi
+	resolve_ip_bin || true
+	[ "$IP_KIND" = "ip-full" ]
+}
+
 case "$1" in
 	list)
 		echo '{ "status": {}, "check_update": {}, "start": {}, "stop": {}, "tun_on": {}, "tun_off": {}, "router_on": {}, "router_off": {}, "update": {} }'
@@ -27,6 +68,7 @@ case "$1" in
 	call)
 		case "$2" in
 			status)
+				resolve_ip_bin || true
 				running=false
 				pgrep -f "/opt/pani-vpn/pani-vpn-core" >/dev/null 2>&1 && running=true
 				tun_enabled=false
@@ -34,11 +76,15 @@ case "$1" in
 				router_vpn=false
 				[ -f /etc/pani-vpn/openwrt.conf ] && grep -q '^ROUTER_VPN=1' /etc/pani-vpn/openwrt.conf && router_vpn=true
 				tun_up=false
-				ip link show pani0 >/dev/null 2>&1 && tun_up=true
+				"$IP_BIN" link show pani0 >/dev/null 2>&1 && tun_up=true
+				ip_full=false
+				[ "$IP_KIND" = "ip-full" ] && ip_full=true
+				rt_table_ok=false
+				"$IP_BIN" route show table 100 2>/dev/null | grep -q '^default ' && rt_table_ok=true
 				ver=""
 				[ -x /opt/pani-vpn/pani-vpn-core ] && ver=$(/opt/pani-vpn/pani-vpn-core -version 2>/dev/null || true)
 				arch=$(detect_arch)
-				printf '{"running":%s,"tun_enabled":%s,"router_vpn":%s,"tun_up":%s,"dashboard_port":10820,"version":"%s","arch":"%s"}\n' "$running" "$tun_enabled" "$router_vpn" "$tun_up" "$ver" "$arch"
+				printf '{"running":%s,"tun_enabled":%s,"router_vpn":%s,"tun_up":%s,"ip_full":%s,"rt_table_ok":%s,"ip_kind":"%s","dashboard_port":10820,"version":"%s","arch":"%s"}\n' "$running" "$tun_enabled" "$router_vpn" "$tun_up" "$ip_full" "$rt_table_ok" "$IP_KIND" "$ver" "$arch"
 				;;
 			check_update)
 				ver=""
@@ -125,9 +171,16 @@ case "$1" in
 					( sleep 1; /etc/init.d/rpcd restart ) >/dev/null 2>&1 &
 				fi
 				rm -rf "$tmp"
+				ip_full=false
+				warning=""
+				if ensure_ip_full; then
+					ip_full=true
+				else
+					warning="ip-full (iproute2) could not be installed automatically. Run: apk update && apk add ip-full (or opkg update && opkg install ip-full)."
+				fi
 				/etc/init.d/pani-vpn start >/dev/null 2>&1
 				ver=$(/opt/pani-vpn/pani-vpn-core -version 2>/dev/null || true)
-				printf '{"ok":true,"version":"%s"}\n' "$ver"
+				printf '{"ok":true,"version":"%s","ip_full":%s,"warning":"%s"}\n' "$ver" "$ip_full" "$warning"
 				;;
 		esac
 		;;
