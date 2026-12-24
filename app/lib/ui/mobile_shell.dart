@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -91,8 +92,7 @@ class _MobileShellState extends State<MobileShell> {
     final l = AppLocalizations.of(context);
     final core = widget.core;
     final settings = widget.settings;
-    void openServers() =>
-        _push(l.navServers, () => ServersPage(core: core, settings: settings));
+    void openServers() => setState(() => _tab = 1);
     void openAccounts() => _push(
       l.navAccounts,
       () => AccountsPage(core: core, settings: settings),
@@ -123,18 +123,40 @@ class _MobileShellState extends State<MobileShell> {
     );
     final page =
         widget.noCore ??
-        (_tab == 0
-            ? OverviewPage(
-                core: core,
-                settings: settings,
-                onOpenServers: openServers,
-                onOpenAccounts: openAccounts,
-                onOpenConnection: openConnection,
-                onOpenUpstreamProxy: openUpstreamProxy,
-                onOpenWarp: openWarp,
-                phone: true,
-              )
-            : _readable(
+        switch (_tab) {
+          0 => OverviewPage(
+              core: core,
+              settings: settings,
+              onOpenServers: openServers,
+              onOpenAccounts: openAccounts,
+              onOpenConnection: openConnection,
+              onOpenUpstreamProxy: openUpstreamProxy,
+              onOpenWarp: openWarp,
+              phone: true,
+            ),
+          1 => Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: AppBar(title: Text(l.navServers)),
+              body: SafeArea(
+                top: false,
+                bottom: false,
+                child: OwnTopBar(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      bottom: MediaQuery.paddingOf(context).bottom + 84,
+                    ),
+                    child: _readable(
+                      ServersPage(core: core, settings: settings),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          _ => Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom + 84,
+              ),
+              child: _readable(
                 _SettingsList(
                   onOpenServers: openServers,
                   onOpenAccounts: openAccounts,
@@ -142,16 +164,24 @@ class _MobileShellState extends State<MobileShell> {
                   core: core,
                   settings: settings,
                 ),
-              ));
+              ),
+            ),
+        };
+    final isHome =
+        _tab == 0 &&
+        widget.noCore == null &&
+        Theme.of(context).brightness == Brightness.dark;
     return PopScope(
       canPop: _tab == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) setState(() => _tab = 0);
       },
       child: Scaffold(
+        extendBody: true,
         body: SafeArea(
           // The home page's hero reaches under the status bar.
           top: _tab != 0 || widget.noCore != null || widget.banner != null,
+          bottom: false,
           child: AnnouncementOverlay(
             settings: settings,
             onOpenUpdates: () =>
@@ -166,23 +196,24 @@ class _MobileShellState extends State<MobileShell> {
         ),
         bottomNavigationBar: _themed(
           context,
-          // The dark home page has its own night colors.
-          home:
-              _tab == 0 &&
-              widget.noCore == null &&
-              Theme.of(context).brightness == Brightness.dark,
-          child: NavigationBar(
+          home: isHome,
+          child: _FloatingGlassNavBar(
             selectedIndex: _tab,
-            onDestinationSelected: (i) => setState(() => _tab = i),
-            destinations: [
-              NavigationDestination(
-                icon: const Icon(Icons.home_outlined),
-                selectedIcon: const Icon(Icons.home_rounded),
+            onSelected: (i) => setState(() => _tab = i),
+            items: [
+              (
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home_rounded,
                 label: l.navHome,
               ),
-              NavigationDestination(
-                icon: const Icon(Icons.settings_outlined),
-                selectedIcon: const Icon(Icons.settings_rounded),
+              (
+                icon: Icons.public_outlined,
+                selectedIcon: Icons.public_rounded,
+                label: l.navServers,
+              ),
+              (
+                icon: Icons.settings_outlined,
+                selectedIcon: Icons.settings_rounded,
                 label: l.navSettings,
               ),
             ],
@@ -200,6 +231,112 @@ class _MobileShellState extends State<MobileShell> {
   }) => home
       ? Theme(data: midnightTheme(Theme.of(context)), child: child)
       : child;
+}
+
+class _FloatingGlassNavBar extends StatelessWidget {
+  const _FloatingGlassNavBar({
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.items,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final List<({IconData icon, IconData selectedIcon, String label})> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final bg = dark
+        ? const Color(0xFF15182B).withValues(alpha: 0.78)
+        : theme.colorScheme.surface.withValues(alpha: 0.88);
+    final border = dark
+        ? Colors.white.withValues(alpha: 0.10)
+        : theme.colorScheme.outlineVariant.withValues(alpha: 0.45);
+    final activeBg = dark
+        ? const Color(0xFF9B7BFF).withValues(alpha: 0.22)
+        : theme.colorScheme.primary.withValues(alpha: 0.14);
+    final activeFg = dark ? Colors.white : theme.colorScheme.primary;
+    final idleFg = dark
+        ? const Color(0xFFA2A8C6)
+        : theme.colorScheme.onSurfaceVariant;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, bottom > 0 ? bottom + 6 : 14),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(color: border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? 0.38 : 0.12),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                for (var i = 0; i < items.length; i++)
+                  Expanded(
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(24),
+                        onTap: () => onSelected(i),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: selectedIndex == i
+                                ? activeBg
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                selectedIndex == i
+                                    ? items[i].selectedIcon
+                                    : items[i].icon,
+                                size: 22,
+                                color: selectedIndex == i ? activeFg : idleFg,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                items[i].label,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: selectedIndex == i ? activeFg : idleFg,
+                                  fontWeight: selectedIndex == i
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  fontSize: 11,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The Settings tab: what the app manages, the groups of settings, and the

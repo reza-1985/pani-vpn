@@ -100,6 +100,30 @@ class AppSettings extends ChangeNotifier {
   /// protocol. Kept in this file.
   Set<String> hiddenConnectionColumns = {'inbound', 'traffic', 'duration'};
 
+  /// Default pinned shortcuts shown in the Home screen's Quick Switcher.
+  static const defaultQuickServers = ['WARP', 'US', 'DE', 'NL'];
+  static const maxQuickServers = 6;
+
+  /// User-customizable countries/WARP shortcuts shown on the Home screen.
+  List<String> quickServers = List<String>.of(defaultQuickServers);
+
+  /// Pins or unpins [code] in [quickServers] (case-insensitive, max 6).
+  /// Returns true if the list changed, false if refused (e.g. full).
+  bool toggleQuickServer(String code) {
+    final normalized = code.trim().toUpperCase();
+    if (normalized.isEmpty) return false;
+    final next = List<String>.of(quickServers);
+    final idx = next.indexWhere((c) => c.toUpperCase() == normalized);
+    if (idx >= 0) {
+      next.removeAt(idx);
+    } else {
+      if (next.length >= maxQuickServers) return false;
+      next.add(normalized);
+    }
+    update(quickServers: next);
+    return true;
+  }
+
   /// The app's languages, in the order the language menus list them.
   /// 'zh' is Simplified and 'zh_Hant' Traditional Chinese.
   static const supportedLanguages = [
@@ -254,6 +278,13 @@ class AppSettings extends ChangeNotifier {
         if (j['hidden_connection_columns'] case final List<Object?> v) {
           s.hiddenConnectionColumns = {...v.whereType<String>()};
         }
+        if (j['quick_servers'] case final List<Object?> v) {
+          final parsed = [
+            for (final item in v.whereType<String>())
+              if (item.trim().isNotEmpty) item.trim().toUpperCase(),
+          ];
+          s.quickServers = parsed.take(maxQuickServers).toList();
+        }
       }
     } on FileSystemException {
       // First run: defaults, and the welcome page.
@@ -287,7 +318,16 @@ class AppSettings extends ChangeNotifier {
     bool? autoConnect,
     bool? udpNotice,
     Set<String>? hiddenConnectionColumns,
+    List<String>? quickServers,
   }) {
+    if (quickServers != null) {
+      final seen = <String>{};
+      this.quickServers = [
+        for (final code in quickServers)
+          if (code.trim().isNotEmpty && seen.add(code.trim().toUpperCase()))
+            code.trim().toUpperCase(),
+      ].take(maxQuickServers).toList();
+    }
     this.hiddenConnectionColumns =
         hiddenConnectionColumns ?? this.hiddenConnectionColumns;
     this.udpNotice = udpNotice ?? this.udpNotice;
@@ -346,6 +386,7 @@ class AppSettings extends ChangeNotifier {
           'auto_connect': autoConnect,
           'udp_notice': udpNotice,
           'hidden_connection_columns': hiddenConnectionColumns.toList(),
+          'quick_servers': quickServers,
         }),
       );
     } on FileSystemException {

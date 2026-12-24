@@ -21,6 +21,7 @@ import 'about_pani_dialog.dart';
 import 'bypass_apps_page.dart';
 import 'connection_mode.dart';
 import 'format.dart';
+import 'home_extras.dart';
 import 'port_dialog.dart';
 import 'widgets.dart';
 
@@ -812,6 +813,13 @@ class _DesktopHome extends StatelessWidget {
             children: [
               _HomeDelay(core: core, palette: p, onOpenWarp: onOpenWarp),
               _ActiveProtocolPill(status: status, palette: p, accent: accent),
+              SessionTimerPill(
+                active: connected,
+                background: p.card,
+                border: p.cardBorder,
+                textColor: p.text,
+                mutedColor: p.muted,
+              ),
               if (ip.isNotEmpty)
                 _HomePill(
                   palette: p,
@@ -1262,6 +1270,7 @@ class _PlaceCard extends StatelessWidget {
     required this.palette,
     required this.place,
     required this.accent,
+    this.badge,
     this.onTap,
     this.compact = false,
   });
@@ -1269,6 +1278,7 @@ class _PlaceCard extends StatelessWidget {
   final _HomePalette palette;
   final HomePlace place;
   final Color accent;
+  final Widget? badge;
   final VoidCallback? onTap;
   final bool compact;
 
@@ -1331,6 +1341,10 @@ class _PlaceCard extends StatelessWidget {
                 ],
               ),
             ),
+            if (badge != null) ...[
+              const SizedBox(width: 8),
+              badge!,
+            ],
             if (onTap != null)
               Icon(Icons.chevron_right_rounded, color: p.muted),
           ],
@@ -1616,7 +1630,12 @@ class _PhoneHome extends StatelessWidget {
           child: _Glow(color: p.third, size: 300, alpha: p.dark ? 0.10 : 0.12),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(side, top + 14, side, 20),
+          padding: EdgeInsets.fromLTRB(
+            side,
+            top + 14,
+            side,
+            MediaQuery.paddingOf(context).bottom + 94,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1628,10 +1647,19 @@ class _PhoneHome extends StatelessWidget {
                     l.appTitle,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontSize: 21, fontWeight: FontWeight.w700,
-                      color: p.text,),),Text('پانی اتصالی امن به دنیای آزاد', style: theme.textTheme.labelSmall?.copyWith(color: p.muted.withValues(alpha: 0.95), fontSize: 13, fontWeight: FontWeight.w500)),]),
-                ],
-              
-              )),
+                      color: p.text,),),
+                  Text(
+                    Localizations.localeOf(context).languageCode == 'fa'
+                        ? 'پانی اتصالی امن به دنیای آزاد'
+                        : 'Secure access to the open web',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: p.muted.withValues(alpha: 0.95),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ]),]),
+              ),
               const Spacer(),
               SizedBox(height: short ? 4 : 12), Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
               Center(
@@ -1691,6 +1719,13 @@ class _PhoneHome extends StatelessWidget {
                   children: [
                     _HomeDelay(core: core, palette: p, onOpenWarp: onOpenWarp),
                     _ActiveProtocolPill(status: status, palette: p, accent: accent),
+                    SessionTimerPill(
+                      active: connected,
+                      background: p.card,
+                      border: p.cardBorder,
+                      textColor: p.text,
+                      mutedColor: p.muted,
+                    ),
                     if (ip.isNotEmpty)
                       _HomePill(
                         palette: p,
@@ -1756,12 +1791,25 @@ class _PhoneHome extends StatelessWidget {
                           status.state.phase == Phase.error
                       ? status.state.message
                       : '',
-                  child: Text(
-                    look.hint.isNotEmpty ? look.hint : press,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: p.muted),
+                    child: Text(
+                      look.hint.isNotEmpty ? look.hint : press,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: p.muted),
+                    ),
                   ),
-                ), ]), ),
+              const SizedBox(height: 10),
+              QuickSwitcherRow(
+                core: core,
+                settings: settings,
+                status: status,
+                cardColor: p.card,
+                borderColor: p.cardBorder,
+                textColor: p.text,
+                mutedColor: p.muted,
+                onNeedAccount: () =>
+                    _openAccounts(context, core, settings, onOpenAccounts),
+              ),
+              ]), ),
               // Where to find the proxy, on a line of its own under the delay.
               if (connected && proxyOnly && proxy != null)
                 Padding(
@@ -2146,18 +2194,34 @@ class _PhoneHome extends StatelessWidget {
                           palette: p,
                           place: place,
                           accent: accent,
+                          badge: (status.warpOnly ||
+                                  (status.totalAccounts == 0 &&
+                                      status.warpActive))
+                              ? const FreeNoAdsBadge()
+                              : null,
                           onTap: onOpenServers,
                           compact: true,
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: _HomeData(
-                          status: status,
-                          palette: p,
-                          onTap: onOpenAccounts,
-                          compact: true,
-                        ),
+                        child: _showLiveTraffic(status)
+                            ? LiveTrafficCard(
+                                traffic: status.traffic,
+                                connected: connected,
+                                cardColor: p.card,
+                                borderColor: p.cardBorder,
+                                textColor: p.text,
+                                mutedColor: p.muted,
+                                onTap: onOpenAccounts,
+                                compact: true,
+                              )
+                            : _HomeData(
+                                status: status,
+                                palette: p,
+                                onTap: onOpenAccounts,
+                                compact: true,
+                              ),
                       ),
                     ],
                   ),
@@ -2167,16 +2231,42 @@ class _PhoneHome extends StatelessWidget {
                   palette: p,
                   place: place,
                   accent: accent,
+                  badge: (status.warpOnly ||
+                          (status.totalAccounts == 0 && status.warpActive))
+                      ? const FreeNoAdsBadge()
+                      : null,
                   onTap: onOpenServers,
                 ),
                 const SizedBox(height: 12),
-                _HomeData(status: status, palette: p, onTap: onOpenAccounts),
+                _showLiveTraffic(status)
+                    ? LiveTrafficCard(
+                        traffic: status.traffic,
+                        connected: connected,
+                        cardColor: p.card,
+                        borderColor: p.cardBorder,
+                        textColor: p.text,
+                        mutedColor: p.muted,
+                        onTap: onOpenAccounts,
+                      )
+                    : _HomeData(
+                        status: status,
+                        palette: p,
+                        onTap: onOpenAccounts,
+                      ),
               ],
             ],
           ),
         ),
       ],
     );
+  }
+
+  static bool _showLiveTraffic(CoreStatus status) {
+    final usage = status.activeAccount?.usage;
+    return status.warpOnly ||
+        status.totalAccounts == 0 ||
+        usage == null ||
+        usage.unlimited;
   }
 }
 
