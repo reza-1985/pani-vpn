@@ -1634,7 +1634,7 @@ class _PhoneHome extends StatelessWidget {
             side,
             top + 10,
             side,
-            MediaQuery.paddingOf(context).bottom + 78,
+            MediaQuery.paddingOf(context).bottom + 14,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1666,8 +1666,8 @@ class _PhoneHome extends StatelessWidget {
                 child: _PowerOrb(
                   palette: p,
                   scale: short
-                      ? 0.62
-                      : ((box.maxHeight - 520) / 310).clamp(0.70, 0.84),
+                      ? 0.68
+                      : ((box.maxHeight - 480) / 280).clamp(0.84, 1.0),
                   // A TV starts on the switch, its ring showing.
                   autofocus: Platform.isAndroid && AndroidCore.isTv,
                   on: on,

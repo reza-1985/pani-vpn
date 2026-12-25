@@ -143,7 +143,7 @@ class _MobileShellState extends State<MobileShell> {
                 child: OwnTopBar(
                   child: Padding(
                     padding: EdgeInsets.only(
-                      bottom: MediaQuery.paddingOf(context).bottom + 84,
+                      bottom: MediaQuery.paddingOf(context).bottom + 16,
                     ),
                     child: _readable(
                       ServersPage(core: core, settings: settings),
@@ -154,7 +154,7 @@ class _MobileShellState extends State<MobileShell> {
             ),
           _ => Padding(
               padding: EdgeInsets.only(
-                bottom: MediaQuery.paddingOf(context).bottom + 84,
+                bottom: MediaQuery.paddingOf(context).bottom + 16,
               ),
               child: _readable(
                 _SettingsList(
