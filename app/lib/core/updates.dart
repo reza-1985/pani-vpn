@@ -348,7 +348,7 @@ abstract final class Updates {
           : releaseFromJson(settings.updateDetails);
     }
     core.addListener(_onStatus);
-    _first = Timer(const Duration(seconds: 5), _due);
+    _first = Timer(const Duration(seconds: 5), () => _due(force: true));
     _timer = Timer.periodic(const Duration(hours: 1), (_) => _due());
   }
 
@@ -383,9 +383,8 @@ abstract final class Updates {
     final core = _core, settings = _settings;
     if (core == null || settings == null) return;
     // Android has no core update state (its core does not update itself);
-    // the app downloads the APK itself, in the background too.
+    // wait for the user to tap Download/Update before fetching the APK.
     if (Platform.isAndroid) {
-      _downloadInBackground();
       return;
     }
     final update = core.status?.update;
@@ -422,7 +421,6 @@ abstract final class Updates {
       }
       if (update.failed) _wanted = null;
     }
-    _downloadInBackground();
   }
 
   /// With automatic updates, downloads the version found (once per run).
@@ -662,9 +660,11 @@ abstract final class Updates {
     return true;
   }
 
-  static Future<void> _due() async {
+  static Future<void> _due({bool force = false}) async {
     final last = _settings?.updateCheckedAt;
-    if (last != null && DateTime.now().difference(last) < every) return;
+    if (!force && last != null && DateTime.now().difference(last) < every) {
+      return;
+    }
     try {
       found(
         await checkForUpdate(
@@ -706,7 +706,6 @@ abstract final class Updates {
       updateUrl: release?.url ?? '',
       updateDetails: release?.toJson() ?? const {},
     );
-    _downloadInBackground();
   }
 
   static void receiveAnnouncements(List<Announcement> items) =>
