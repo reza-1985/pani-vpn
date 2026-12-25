@@ -197,6 +197,8 @@ class _QuickSwitcherRowState extends State<QuickSwitcherRow> {
   bool _isSelected(String code) {
     final upper = code.toUpperCase();
     final st = widget.status;
+    if (st.psiphonChosen) return upper == psiphonPlace;
+    if (upper == psiphonPlace) return false;
     final onWarp =
         st.warpOnly || (st.totalAccounts == 0 && st.warpAvailable);
     if (upper == warpPlace) return onWarp;
@@ -209,12 +211,18 @@ class _QuickSwitcherRowState extends State<QuickSwitcherRow> {
   Future<void> _select(String code) async {
     final upper = code.toUpperCase();
     if (_busyCode != null || _isSelected(upper)) return;
-    if (upper != warpPlace && widget.status.totalAccounts == 0) {
+    if (upper != warpPlace &&
+        upper != psiphonPlace &&
+        widget.status.totalAccounts == 0) {
       widget.onNeedAccount?.call();
       return;
     }
     setState(() => _busyCode = upper);
-    final arg = upper == warpPlace ? 'warp' : upper;
+    final arg = upper == warpPlace
+        ? 'warp'
+        : upper == psiphonPlace
+        ? 'psiphon'
+        : upper;
     await runShowingErrors(context, () => widget.core.setLocation(arg));
     if (mounted) setState(() => _busyCode = null);
   }
@@ -318,18 +326,22 @@ class _QuickChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final upper = code.toUpperCase();
     final isWarp = upper == warpPlace;
+    final isPsiphon = upper == psiphonPlace;
+    final isSpecial = isWarp || isPsiphon;
     final gradient = isWarp
         ? const LinearGradient(colors: [_brandPurple, warpOrange])
+        : isPsiphon
+        ? const LinearGradient(colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)])
         : const LinearGradient(colors: [_brandPurple, Color(0xFF6A5AE0)]);
 
     final inner = Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isWarp ? 10 : 8,
+        horizontal: isSpecial ? 10 : 8,
         vertical: 5,
       ),
       decoration: BoxDecoration(
         color: selected
-            ? (isWarp
+            ? (isSpecial
                   ? const Color(0xFF231F36)
                   : _brandPurple.withValues(alpha: 0.18))
             : cardColor,
@@ -348,7 +360,7 @@ class _QuickChip extends StatelessWidget {
             CountryFlag(code: upper, width: 15),
           if (busy || !isWarp) const SizedBox(width: 4),
           Text(
-            ltr(upper),
+            ltr(isPsiphon ? 'Psiphon' : upper),
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: selected ? Colors.white : textColor,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
@@ -421,6 +433,7 @@ class _QuickServersEditorSheetState extends State<_QuickServersEditorSheet> {
   String _query = '';
   List<(String, String)> _options = [
     (warpPlace, 'WARP'),
+    (psiphonPlace, 'Psiphon'),
     ..._fallbackQuickCountries,
   ];
   bool _loading = true;
@@ -435,8 +448,12 @@ class _QuickServersEditorSheetState extends State<_QuickServersEditorSheet> {
     try {
       final list = await widget.core.call((api) => api.locations());
       if (!mounted) return;
-      final merged = <(String, String)>[(warpPlace, 'WARP')];
-      final seen = <String>{warpPlace};
+      final merged = <(String, String)>[
+        (warpPlace, 'WARP'),
+        if (widget.core.status?.psiphonAvailable ?? false)
+          (psiphonPlace, 'Psiphon'),
+      ];
+      final seen = <String>{warpPlace, psiphonPlace};
       for (final loc in list.locations) {
         final code = loc.code.trim().toUpperCase();
         if (code.isNotEmpty && seen.add(code)) {

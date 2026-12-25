@@ -21,6 +21,7 @@ import (
 	"github.com/armanlife/arman-vpn-client/core/internal/config"
 	"github.com/armanlife/arman-vpn-client/core/internal/logx"
 	"github.com/armanlife/arman-vpn-client/core/internal/netstate"
+	"github.com/armanlife/arman-vpn-client/core/internal/psiphon"
 	"github.com/armanlife/arman-vpn-client/core/internal/securefile"
 	"github.com/armanlife/arman-vpn-client/core/internal/service"
 	"github.com/armanlife/arman-vpn-client/core/internal/tun"
@@ -87,6 +88,13 @@ func SetTimeZone(name string, offsetSeconds int32) {
 // library folder's libaether.so. Called before Start; an empty path, or a
 // file that is not there, leaves WARP unavailable.
 func SetWarpEngine(path string) { warp.SetBinary(path) }
+
+// SetPsiphonEngine tells the core where the Psiphon executable (libpsiphon.so)
+// and its base config JSON live on Android. Called before Start.
+func SetPsiphonEngine(binaryPath, configPath string) {
+	psiphon.SetBinary(binaryPath)
+	psiphon.SetConfig(configPath)
+}
 
 func Start(dataDir string, on bool) error {
 	mu.Lock()

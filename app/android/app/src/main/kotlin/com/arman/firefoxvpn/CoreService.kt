@@ -760,6 +760,21 @@ class CoreService : VpnService() {
                 mobile.Mobile.setWarpEngine(
                     File(context.applicationInfo.nativeLibraryDir, "libaether.so").absolutePath,
                 )
+                // The Psiphon engine ships as libpsiphon.so with its base
+                // config in assets/psiphon_config.json (internal/psiphon).
+                val psiphonDir = File(dataDir(context), "psiphon").apply { mkdirs() }
+                val psiphonCfg = File(psiphonDir, "base.json")
+                try {
+                    context.assets.open("psiphon_config.json").use { input ->
+                        psiphonCfg.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    mobile.Mobile.setPsiphonEngine(
+                        File(context.applicationInfo.nativeLibraryDir, "libpsiphon.so").absolutePath,
+                        psiphonCfg.absolutePath,
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "psiphon config asset unavailable", e)
+                }
                 mobile.Mobile.start(dataDir(context).absolutePath, on)
                 CrashReport.noteDevice(context)
                 noteSettings(context)

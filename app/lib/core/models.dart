@@ -612,6 +612,13 @@ class CoreStatus {
       ],
       warpSni = _str(_map(j['warp'])['sni']),
       warpWay = _str(_map(j['warp'])['way']),
+      psiphonAvailable = _bool(_map(j['psiphon'])['available']),
+      psiphonChosen = _bool(_map(j['psiphon'])['chosen']),
+      psiphonActive = _bool(_map(j['psiphon'])['active']),
+      psiphonReady = _bool(_map(j['psiphon'])['ready']),
+      psiphonStarting = _bool(_map(j['psiphon'])['starting']),
+      psiphonRegion = _str(_map(j['psiphon'])['region']),
+      psiphonExitRegion = _str(_map(j['psiphon'])['exit_region']),
       networkChangedAt = _time(j['network_changed_at']),
       dataDir = _str(j['data_dir']);
 
@@ -662,8 +669,13 @@ class CoreStatus {
   final List<String> warpSniNames;
   final String warpSni;
   final String warpWay;
+  final bool psiphonAvailable, psiphonChosen, psiphonActive, psiphonReady;
+  final bool psiphonStarting;
+  final String psiphonRegion, psiphonExitRegion;
   bool get warpSearching =>
-      warpStarting || ((warpActive || warpOnly) && !warpReady);
+      psiphonStarting ||
+      warpStarting ||
+      ((warpActive || warpOnly) && !warpReady && !psiphonChosen);
 
   bool get systemProxySet => systemProxy == 'set';
   final bool systemProxySupported;

@@ -21,6 +21,7 @@ import (
 	"github.com/armanlife/arman-vpn-client/core/internal/logx"
 	"github.com/armanlife/arman-vpn-client/core/internal/netstate"
 	"github.com/armanlife/arman-vpn-client/core/internal/proxy"
+	"github.com/armanlife/arman-vpn-client/core/internal/psiphon"
 	"github.com/armanlife/arman-vpn-client/core/internal/tun"
 	"github.com/armanlife/arman-vpn-client/core/internal/warp"
 	xproxy "golang.org/x/net/proxy"
@@ -118,6 +119,11 @@ func (d *Daemon) chooseWarp(on bool) error {
 // warpRoute is the upstream proxy the resolver should use: the WARP engine
 // while WARP carries the connections, else the user's own (or none).
 func warpRoute(n config.Network) (kind, address, username, password string, viaWarp bool) {
+	if psiphonOnly() && psiphonActive.Load() {
+		if addr := psiphon.Default.Address(); addr != "" {
+			return config.UpstreamSOCKS5, addr, "", "", true
+		}
+	}
 	if (warpWanted(n) || warpOnly(n) || warpOnlySession.Load()) && warpActive.Load() {
 		if addr := warp.Default.Address(); addr != "" {
 			return config.UpstreamSOCKS5, addr, "", "", true
@@ -773,6 +779,9 @@ func (d *Daemon) warpReady() {
 	}
 	engine := d.currentEngine()
 	if engine == nil {
+		return
+	}
+	if psiphonOnly() {
 		return
 	}
 	if !d.autoWarpOnly(d.config().Network) {

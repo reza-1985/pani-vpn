@@ -60,7 +60,7 @@ type pathWatch struct {
 // Mozilla server, and reports whether the server is to blame.
 func (d *Daemon) blameServer(err error) bool {
 	n := d.config().Network
-	if d.autoWarpOnly(n) {
+	if d.autoWarpOnly(n) || psiphonOnly() {
 		return true
 	}
 	viaWarp := warpActive.Load() && warp.Default.Address() != ""
@@ -187,7 +187,7 @@ func (d *Daemon) watchDirect(key string) {
 			}
 			n := d.config().Network
 			if d.networkChanges.Load() != change || !warpActive.Load() || d.isOff() ||
-				!warpWanted(n) || warpAlways(n) || d.autoWarpOnly(n) {
+				!warpWanted(n) || warpAlways(n) || d.autoWarpOnly(n) || psiphonOnly() {
 				return
 			}
 			engine := d.currentEngine()

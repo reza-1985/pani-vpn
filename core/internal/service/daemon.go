@@ -584,6 +584,7 @@ func (d *Daemon) setOn(on bool) {
 // wentOff ends what lasts only while the proxy is on: the WARP engine is
 // left to idle, and WARP chosen for now ends.
 func (d *Daemon) wentOff() {
+	d.stopPsiphonOnOff()
 	d.idleWarp()
 	if warpChosen.Swap(false) {
 		logx.Info("WARP chosen for now=false (turned off)")
@@ -674,6 +675,13 @@ func (d *Daemon) networkChange(up bool) {
 	// needed WARP before goes through it at the next connection. Through
 	// WARP alone, WARP starts again on the new network, with the gateways
 	// that worked on its operator.
+	if psiphonOnly() {
+		go d.restartPsiphon(change)
+		if engine := d.currentEngine(); engine != nil && engine.currentController() == nil {
+			engine.wakeAgainNow()
+		}
+		return
+	}
 	only := d.autoWarpOnly(d.config().Network)
 	always := warpAlways(d.config().Network)
 	if !only && !always {

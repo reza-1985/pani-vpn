@@ -80,7 +80,7 @@ func (d *Daemon) startEngine() (*proxyEngine, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !d.autoWarpOnly(cfg.Network) {
+	if !psiphonOnly() && !d.autoWarpOnly(cfg.Network) {
 		warpOnlySession.Store(false)
 		if d.mgr.Len() == 0 {
 			_ = ln.Close()
@@ -146,6 +146,9 @@ func chosenCountry(p config.Proxy) bool {
 // wake: the configured server, or the persisted choice when it suits the
 // configured country. It reads only local files.
 func (d *Daemon) expectedSelection(cfg config.Config) (proxy.Candidate, string) {
+	if psiphonOnly() {
+		return proxy.Candidate{Addr: "psiphon", CountryCode: currentPsiphonRegion(), CountryName: "Psiphon"}, "psiphon_only"
+	}
 	if d.autoWarpOnly(cfg.Network) {
 		return proxy.Candidate{Addr: "warp", CountryName: "WARP"}, "warp_only"
 	}

@@ -99,6 +99,7 @@ func LoadConfig(paths DataPaths, forceVerbose bool) (config.Config, error) {
 		return config.Config{}, fmt.Errorf("invalid dns.servers: %w", err)
 	}
 	warpDir = filepath.Join(paths.Dir, "warp")
+	psiphonDir = filepath.Join(paths.Dir, "psiphon")
 	if err := configureAPIRelay(cfg.Network); err != nil {
 		return config.Config{}, fmt.Errorf("invalid network.api_relay: %w", err)
 	}

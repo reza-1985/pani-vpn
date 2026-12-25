@@ -18,6 +18,7 @@ import (
 	"github.com/armanlife/arman-vpn-client/core/internal/logx"
 	"github.com/armanlife/arman-vpn-client/core/internal/netstate"
 	"github.com/armanlife/arman-vpn-client/core/internal/proxy"
+	"github.com/armanlife/arman-vpn-client/core/internal/psiphon"
 	"github.com/armanlife/arman-vpn-client/core/internal/serverlist"
 	"github.com/armanlife/arman-vpn-client/core/internal/update"
 	"github.com/armanlife/arman-vpn-client/core/internal/version"
@@ -132,6 +133,7 @@ type StatusView struct {
 	// Warp is the WARP engine: whether this build has it, and, while
 	// network.warp_enabled is on, whether its tunnel works now.
 	Warp          WarpStatus           `json:"warp"`
+	Psiphon       psiphon.Info         `json:"psiphon"`
 	SelectionName string               `json:"selection_name,omitempty"`
 	Pass          *proxy.RuntimeStatus `json:"pass,omitempty"`
 	ActiveAccount *AccountView         `json:"active_account,omitempty"`
@@ -215,7 +217,7 @@ func (d *Daemon) StatusView() (StatusView, error) {
 	view.AutoConnecting = d.autoConnect != nil
 	view.ConnectPending = d.connectAttempt != nil
 	view.ConnectFailure = d.connectFailure
-	if d.autoWarpOnly(cfg.Network) {
+	if d.autoWarpOnly(cfg.Network) || psiphonOnly() {
 		view.Selection = ""
 	} else {
 		view.Selection = cfg.Proxy.Country
@@ -224,6 +226,7 @@ func (d *Daemon) StatusView() (StatusView, error) {
 	view.NoNetwork = netstate.ReportedDown()
 	view.UpstreamProxy = cfg.Network.UpstreamProxyInUse()
 	view.Warp = warpStatus(cfg.Network)
+	view.Psiphon = psiphonStatus()
 	if code := strings.ToUpper(cfg.Proxy.Country); len(code) == 2 {
 		view.SelectionName = d.countryNameLocked(code)
 	}
@@ -1047,6 +1050,12 @@ const WarpLocation = "warp"
 // now; a location of Mozilla's leaves WARP alone, the saved
 // network.warp_only too.
 func (d *Daemon) SetLocation(country string) error {
+	if ok, region := parsePsiphonLocation(country); ok {
+		return d.choosePsiphon(true, region)
+	}
+	if err := d.choosePsiphon(false, ""); err != nil {
+		return err
+	}
 	if strings.EqualFold(strings.TrimSpace(country), WarpLocation) {
 		return d.chooseWarp(true)
 	}

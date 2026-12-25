@@ -169,6 +169,7 @@ const cloudflareOrange = Color(0xFFF38020);
 
 /// The flag code of WARP alone, which has no country until a test.
 const warpPlace = 'WARP';
+const psiphonPlace = 'PSIPHON';
 
 /// A location's name for people: the recommended location in the user's
 /// language, otherwise the country's name ([countryName]).
@@ -368,6 +369,24 @@ HomePlace homeLocation(
 }) {
   final proxy = status.proxy;
   final exit = status.exit;
+  if (status.psiphonChosen) {
+    final code = status.psiphonExitRegion.isNotEmpty
+        ? status.psiphonExitRegion.toUpperCase()
+        : (exit != null && exit.countryCode.length == 2
+              ? exit.countryCode.toUpperCase()
+              : '');
+    if (connected && code.length == 2) {
+      return HomePlace(
+        code,
+        countryName(l, code, exit?.countryName ?? code),
+        'Psiphon',
+      );
+    }
+    final label = status.psiphonRegion.isNotEmpty
+        ? 'Psiphon · ${status.psiphonRegion.toUpperCase()}'
+        : 'Psiphon';
+    return HomePlace(psiphonPlace, label, l.homeLocation);
+  }
   // Through WARP alone (explicit or automatic with no accounts), no
   // Mozilla location is used: show where WARP leaves, once a test found it.
   if (status.warpOnly || (status.totalAccounts == 0 && status.warpAvailable)) {
@@ -462,6 +481,24 @@ class CountryFlag extends StatelessWidget {
               color: cloudflareOrange,
               padding: EdgeInsets.symmetric(horizontal: width * 0.1),
               child: const CloudflareLogo(color: Colors.white),
+            )
+          : code == psiphonPlace
+          ? Container(
+              width: width,
+              height: height,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              child: Icon(
+                Icons.public_rounded,
+                size: height * 0.72,
+                color: Colors.white,
+              ),
             )
           : isRecommendedPlace(code)
           ? Container(

@@ -86,7 +86,7 @@ func configureAPIRelay(n config.Network) error {
 		// at once when the direct connection does not get through.
 		warpActive.Store(false)
 	}
-	if !warpWanted(n) && !warpOnly(n) {
+	if !warpWanted(n) && !warpOnly(n) && !psiphonOnly() {
 		// Turned off, or an upstream proxy took its place.
 		warpActive.Store(false)
 		warp.Default.Stop()

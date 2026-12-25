@@ -781,6 +781,7 @@ class _DesktopHome extends StatelessWidget {
             // No account yet and no WARP engine: open accounts.
             onPressed: () =>
                 (status.totalAccounts == 0 &&
+                    !status.psiphonChosen &&
                     !status.warpOnly &&
                     !status.warpAvailable)
                 ? _openAccounts(context, core, settings, onOpenAccounts)
@@ -790,6 +791,7 @@ class _DesktopHome extends StatelessWidget {
         if (!on &&
             !confirming &&
             status.totalAccounts == 0 &&
+            !status.psiphonChosen &&
             !status.warpOnly &&
             status.warpAvailable) ...[
           const SizedBox(height: 10),
@@ -1788,6 +1790,7 @@ class _PhoneHome extends StatelessWidget {
                   // No account yet and no WARP engine: open accounts.
                   onPressed: () =>
                       (status.totalAccounts == 0 &&
+                          !status.psiphonChosen &&
                           !status.warpOnly &&
                           !status.warpAvailable)
                       ? _openAccounts(context, core, settings, onOpenAccounts)
@@ -1797,6 +1800,7 @@ class _PhoneHome extends StatelessWidget {
               if (!on &&
                   !connecting &&
                   status.totalAccounts == 0 &&
+                  !status.psiphonChosen &&
                   !status.warpOnly &&
                   status.warpAvailable) ...[
                 const SizedBox(height: 8),
@@ -2434,14 +2438,18 @@ class _PhoneHome extends StatelessWidget {
   }
 
   static bool _showFreeBadge(CoreStatus status, HomePlace place) =>
-      (status.warpOnly ||
+      (status.psiphonChosen ||
+          status.warpOnly ||
           (status.totalAccounts == 0 && status.warpAvailable)) &&
       (place.flag.toUpperCase() == 'IR' ||
-          place.flag.toUpperCase() == warpPlace);
+          place.flag.toUpperCase() == warpPlace ||
+          place.flag.toUpperCase() == psiphonPlace ||
+          status.psiphonChosen);
 
   static bool _showLiveTraffic(CoreStatus status) {
     final usage = status.activeAccount?.usage;
-    return status.warpOnly ||
+    return status.psiphonChosen ||
+        status.warpOnly ||
         status.totalAccounts == 0 ||
         usage == null ||
         usage.unlimited;
@@ -2653,9 +2661,17 @@ class _ActiveProtocolPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool isPsiphon = status.psiphonChosen;
     final bool isWarp = status.warpOnly || status.warpActive;
     final String way = status.warpWay.isNotEmpty ? status.warpWay : 'h3-stun';
-    final String proto = isWarp
+    final String psiRegion = status.psiphonExitRegion.isNotEmpty
+        ? status.psiphonExitRegion.toUpperCase()
+        : (status.psiphonRegion.isNotEmpty
+              ? status.psiphonRegion.toUpperCase()
+              : 'Auto');
+    final String proto = isPsiphon
+        ? 'Psiphon · $psiRegion'
+        : isWarp
         ? (way == 'h3-stun' ? 'WARP · H3+STUN' : 'WARP · $way')
         : 'Mozilla · ${(status.proxy?.transport ?? 'h2').toUpperCase()}';
     return _HomePill(

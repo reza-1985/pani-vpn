@@ -44,6 +44,17 @@ const _pingStale = Duration(minutes: 10);
 /// The location that sends everything through WARP alone, for now (the
 /// core's WarpLocation).
 const _warpChoice = 'warp';
+const _psiphonChoice = 'psiphon';
+const _psiphonRegions = <(String, String)>[
+  ('US', 'US'),
+  ('GB', 'GB'),
+  ('CA', 'CA'),
+  ('DE', 'DE'),
+  ('NL', 'NL'),
+  ('FR', 'FR'),
+  ('JP', 'JP'),
+  ('', 'Auto'),
+];
 
 /// WARP's last test and when it ran, kept while the app runs.
 WarpTest? _lastWarpTest;
@@ -98,6 +109,10 @@ class _ServersPageState extends State<ServersPage> {
 
   /// This build has the WARP engine: WARP is a choice in the list.
   bool get _warpAvailable => _core.status?.warpAvailable ?? false;
+
+  bool get _psiphonAvailable => _core.status?.psiphonAvailable ?? false;
+  bool get _psiphonChosen => _core.status?.psiphonChosen ?? false;
+  String get _psiphonRegion => _core.status?.psiphonRegion ?? 'US';
 
   /// WARP carries the connections to Mozilla, the delays' too.
   bool get _throughWarp => _core.status?.warpActive ?? false;
@@ -182,13 +197,20 @@ class _ServersPageState extends State<ServersPage> {
 
   Future<void> _choose(String country) async {
     final warp = country == _warpChoice;
-    // Through WARP alone, the location saved before is chosen again by a
-    // tap on it.
+    final psi =
+        country == _psiphonChoice || country.startsWith('$_psiphonChoice:');
+    // Through WARP alone or Psiphon, the location saved before is chosen
+    // again by a tap on it.
     final same = warp
-        ? _warpOnly
-        : !_warpOnly && _country.toLowerCase() == country.toLowerCase();
+        ? _warpOnly && !_psiphonChosen
+        : psi
+        ? _psiphonChosen && country == _psiphonChoice
+        : !_warpOnly &&
+              !_psiphonChosen &&
+              _country.toLowerCase() == country.toLowerCase();
     if (_busy != null || same) return;
-    setState(() => _busy = country);
+    final busyKey = psi ? _psiphonChoice : country;
+    setState(() => _busy = busyKey);
     final ok = await runShowingErrors(
       context,
       () => _core.setLocation(country),
@@ -196,8 +218,13 @@ class _ServersPageState extends State<ServersPage> {
     if (!mounted) return;
     setState(() {
       _busy = null;
-      if (ok && !warp) _country = country;
+      if (ok && !warp && !psi) _country = country;
     });
+  }
+
+  Future<void> _choosePsiphonRegion(String region) async {
+    final code = region.isEmpty ? 'auto' : region.toUpperCase();
+    await _choose('$_psiphonChoice:$code');
   }
 
   /// Measures WARP: one request through it, its delay in its row.
@@ -356,8 +383,21 @@ class _ServersPageState extends State<ServersPage> {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    // Through WARP alone no location of Mozilla's is chosen.
-    final chosen = _warpOnly ? _warpChoice : _country.toLowerCase();
+    // Through WARP alone or Psiphon no location of Mozilla's is chosen.
+    final chosen = _psiphonChosen
+        ? _psiphonChoice
+        : _warpOnly
+        ? _warpChoice
+        : _country.toLowerCase();
+    final fa = Localizations.localeOf(context).languageCode == 'fa';
+    final psiExit = _core.status?.psiphonExitRegion ?? '';
+    final psiSubtitle = psiExit.isNotEmpty && _psiphonChosen
+        ? (fa
+              ? 'متصل از ${psiExit.toUpperCase()} · روی WARP'
+              : 'Connected via ${psiExit.toUpperCase()} · Over WARP')
+        : (fa
+              ? 'مناسب برای هوش متا و سایت‌های دارای محدودیت ریجن'
+              : 'Over WARP · Great for Meta AI / region-locked sites');
     final countries = _countries(l);
     final recommended = (_locations ?? const <Location>[])
         .where((loc) => isRecommendedPlace(loc.code))
@@ -404,6 +444,71 @@ class _ServersPageState extends State<ServersPage> {
               busy: _busy == 'fastest',
               onTap: () => _choose('fastest'),
             ),
+            if (_psiphonAvailable)
+              _ChoiceRow(
+                key: const ValueKey(psiphonPlace),
+                leading: const CountryFlag(code: psiphonPlace, width: 36),
+                title: 'Psiphon',
+                subtitle: psiSubtitle,
+                delay: PopupMenuButton<String>(
+                  tooltip: fa ? 'کشور خروجی سایفون' : 'Psiphon exit country',
+                  initialValue: _psiphonRegion,
+                  onSelected: _choosePsiphonRegion,
+                  itemBuilder: (context) => [
+                    for (final (code, label) in _psiphonRegions)
+                      PopupMenuItem<String>(
+                        value: code,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (code.isNotEmpty) ...[
+                              CountryFlag(code: code, width: 20),
+                              const SizedBox(width: 8),
+                            ] else ...[
+                              const Icon(Icons.auto_awesome, size: 16),
+                              const SizedBox(width: 8),
+                            ],
+                            Text(label),
+                          ],
+                        ),
+                      ),
+                  ],
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.secondaryContainer.withValues(
+                        alpha: 0.7,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _psiphonRegion.isEmpty
+                              ? 'Auto'
+                              : _psiphonRegion.toUpperCase(),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        const Icon(Icons.arrow_drop_down_rounded, size: 16),
+                      ],
+                    ),
+                  ),
+                ),
+                selected: chosen == _psiphonChoice,
+                busy: _busy == _psiphonChoice,
+                pinned: widget.settings.quickServers.any(
+                  (c) => c.toUpperCase() == psiphonPlace,
+                ),
+                onTogglePin: () => _togglePin(psiphonPlace),
+                onTap: () => _choose(_psiphonChoice),
+              ),
           ],
         ),
         const SizedBox(height: 20),
@@ -418,7 +523,7 @@ class _ServersPageState extends State<ServersPage> {
               : TextButton.icon(
                   onPressed:
                       _locations != null &&
-                          (!noAccounts && !_warpOnly ||
+                          (!noAccounts && !_warpOnly && !_psiphonChosen ||
                               _warpAvailable && !_warpTesting)
                       ? () => _test(fresh: true)
                       : null,

@@ -47,7 +47,7 @@ type PingProgress struct {
 // fresh measures every location, as a person asking for it expects; without
 // it a location that was slow lately keeps its last figure (slowPingSkip).
 func (d *Daemon) PingAll(ctx context.Context, codes []string, fresh bool, progress PingProgress) ([]proxy.LocationPing, time.Time, error) {
-	if d.autoWarpOnly(d.config().Network) {
+	if d.autoWarpOnly(d.config().Network) || psiphonOnly() {
 		return nil, time.Time{}, errPingWarpOnly
 	}
 	engine := d.currentEngine()
