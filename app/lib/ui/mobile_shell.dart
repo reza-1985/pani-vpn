@@ -141,29 +141,24 @@ class _MobileShellState extends State<MobileShell> {
                 top: false,
                 bottom: false,
                 child: OwnTopBar(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      bottom: MediaQuery.paddingOf(context).bottom + 16,
-                    ),
-                    child: _readable(
-                      ServersPage(core: core, settings: settings),
+                  child: _readable(
+                    ServersPage(
+                      core: core,
+                      settings: settings,
+                      bottomPadding: 92,
                     ),
                   ),
                 ),
               ),
             ),
-          _ => Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.paddingOf(context).bottom + 16,
-              ),
-              child: _readable(
-                _SettingsList(
-                  onOpenServers: openServers,
-                  onOpenAccounts: openAccounts,
-                  push: _push,
-                  core: core,
-                  settings: settings,
-                ),
+          _ => _readable(
+              _SettingsList(
+                onOpenServers: openServers,
+                onOpenAccounts: openAccounts,
+                push: _push,
+                core: core,
+                settings: settings,
+                bottomPadding: 92,
               ),
             ),
         };
@@ -348,6 +343,7 @@ class _SettingsList extends StatefulWidget {
     required this.push,
     required this.core,
     required this.settings,
+    this.bottomPadding = 0,
   });
 
   final VoidCallback onOpenServers;
@@ -355,6 +351,7 @@ class _SettingsList extends StatefulWidget {
   final void Function(String title, Widget Function() page) push;
   final CoreController core;
   final AppSettings settings;
+  final double bottomPadding;
 
   @override
   State<_SettingsList> createState() => _SettingsListState();
@@ -511,7 +508,9 @@ class _SettingsListState extends State<_SettingsList> {
         ]),
     ];
     return ListView(
-      padding: pagePadding(context),
+      padding: pagePadding(context).add(
+        EdgeInsets.only(bottom: widget.bottomPadding),
+      ),
       children: [
         PageTitle(l.settingsTitle),
         Padding(

@@ -22,10 +22,16 @@ import 'widgets.dart';
 /// WARP is chosen for now only: everything goes through it until another
 /// row is chosen, the connection is turned off, or the app starts again.
 class ServersPage extends StatefulWidget {
-  const ServersPage({super.key, required this.core, required this.settings});
+  const ServersPage({
+    super.key,
+    required this.core,
+    required this.settings,
+    this.bottomPadding = 0,
+  });
 
   final CoreController core;
   final AppSettings settings;
+  final double bottomPadding;
 
   @override
   State<ServersPage> createState() => _ServersPageState();
@@ -361,7 +367,9 @@ class _ServersPageState extends State<ServersPage> {
         (_pingedAt == null ? null : l.testedAgo(formatAgo(l, _pingedAt!)));
     final noAccounts = _noAccounts;
     return ListView(
-      padding: pagePadding(context),
+      padding: pagePadding(context).add(
+        EdgeInsets.only(bottom: widget.bottomPadding),
+      ),
       children: [
         PageTitle(l.navServers),
         if (noAccounts) ...[
