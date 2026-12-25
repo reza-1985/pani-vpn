@@ -744,14 +744,28 @@ class _DesktopHome extends StatelessWidget {
         compact: true,
         place: place,
         accent: accent,
+        badge: _PhoneHome._showFreeBadge(status, place)
+            ? const FreeNoAdsBadge()
+            : null,
         onTap: onOpenServers,
       ),
-      _HomeData(
-        status: status,
-        palette: p,
-        onTap: onOpenAccounts,
-        compact: true,
-      ),
+      _PhoneHome._showLiveTraffic(status)
+          ? LiveTrafficCard(
+              traffic: status.traffic,
+              connected: connected,
+              cardColor: p.card,
+              borderColor: p.cardBorder,
+              textColor: p.text,
+              mutedColor: p.muted,
+              onTap: onOpenAccounts,
+              compact: true,
+            )
+          : _HomeData(
+              status: status,
+              palette: p,
+              onTap: onOpenAccounts,
+              compact: true,
+            ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -791,51 +805,95 @@ class _DesktopHome extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 10),
-    AnimatedOpacity(opacity: (connected && !core.switchingProxy && !(confirming || status.state.phase == Phase.starting)) ? 0.0 : 1.0, duration: const Duration(milliseconds: 450), child:     Text(
-          confirming
-              ? l.stateConnecting
-              : connected
-              ? l.stateConnected
-              : look.label,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: confirming ? p.busy : (on ? accent : p.text),
-          )),
-        ),
-        const SizedBox(height: 8),
-        if (connected)
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _HomeDelay(core: core, palette: p, onOpenWarp: onOpenWarp),
-              _ActiveProtocolPill(status: status, palette: p, accent: accent),
-              SessionTimerPill(
-                active: connected,
-                background: p.card,
-                border: p.cardBorder,
-                textColor: p.text,
-                mutedColor: p.muted,
+        if (!(connected &&
+            !core.switchingProxy &&
+            !(confirming || status.state.phase == Phase.starting))) ...[
+          const SizedBox(height: 10),
+          Text(
+            confirming
+                ? l.stateConnecting
+                : connected
+                ? l.stateConnected
+                : look.label,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: confirming ? p.busy : (on ? accent : p.text),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ] else
+          const SizedBox(height: 12),
+        if (connected) ...[
+          Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _HomeDelay(
+                    core: core,
+                    palette: p,
+                    onOpenWarp: onOpenWarp,
+                    showWarpNote: false,
+                  ),
+                  const SizedBox(width: 8),
+                  _ActiveProtocolPill(
+                    status: status,
+                    palette: p,
+                    accent: accent,
+                  ),
+                  const SizedBox(width: 8),
+                  SessionTimerPill(
+                    active: connected,
+                    background: p.card,
+                    border: p.cardBorder,
+                    textColor: p.text,
+                    mutedColor: p.muted,
+                  ),
+                  if (status.upstreamProxy.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    _UpstreamProxyPill(
+                      address: status.upstreamProxy,
+                      palette: p,
+                      onPressed: onOpenUpstreamProxy,
+                    ),
+                  ],
+                ],
               ),
-              if (ip.isNotEmpty)
-                _HomePill(
-                  palette: p,
-                  child: Text(
-                    '${l.publicIp} ${ltr(ip)}',
-                    style: theme.textTheme.labelLarge?.copyWith(color: p.muted),
+            ),
+          ),
+          if (status.warpActive && !status.warpOnly && status.totalAccounts > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Center(
+                child: InkWell(
+                  onTap: onOpenWarp,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CloudflareLogo(height: 10),
+                        const SizedBox(width: 5),
+                        Text(
+                          l.warpHelped,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: warpOrange,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              if (status.upstreamProxy.isNotEmpty)
-                _UpstreamProxyPill(
-                  address: status.upstreamProxy,
-                  palette: p,
-                  onPressed: onOpenUpstreamProxy,
-                ),
-            ],
-          )
+              ),
+            ),
+        ]
         else if (warpBusy)
           // WARP coming up, or looking for a new tunnel: a wait, said
           // before any test fails.
@@ -992,7 +1050,19 @@ class _DesktopHome extends StatelessWidget {
             tooltip: tooltip,
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 12),
+        QuickSwitcherRow(
+          core: core,
+          settings: settings,
+          status: status,
+          cardColor: p.card,
+          borderColor: p.cardBorder,
+          textColor: p.text,
+          mutedColor: p.muted,
+          onNeedAccount: () =>
+              _openAccounts(context, core, settings, onOpenAccounts),
+        ),
+        const SizedBox(height: 16),
         _UpdateNotice(core: core, settings: settings, palette: p),
         _UdpNotice(status: status, settings: settings, palette: p),
         _UpstreamLoopNotice(status: status, palette: p),
@@ -1022,6 +1092,46 @@ class _DesktopHome extends StatelessWidget {
                   children: [cards[0], const SizedBox(height: 12), cards[1]],
                 ),
         ),
+        if (connected && ip.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Center(
+            child: _HomePill(
+              palette: p,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF39D98A),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    '${l.publicIp} ${ltr(ip)}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: p.muted,
+                      fontSize: 12,
+                    ),
+                  ),
+                  if (status.exit?.city.isNotEmpty == true) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '·  ${status.exit!.city}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: p.text,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
