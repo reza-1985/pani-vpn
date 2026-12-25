@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs or updates Arman VPN from the newest release on GitHub:
+# Installs or updates Pani VPN from the newest release on GitHub:
 #
-#   curl -fsSL https://raw.githubusercontent.com/armanlife/arman-vpn-client/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/reza-1985/pani-vpn/main/install.sh | bash
 #
 # Without an argument it decides by itself:
 #   - macOS, or Linux with a graphical session: the app, for the current
@@ -9,7 +9,7 @@
 #   - Linux without a graphical session, or run as root: the core alone as
 #     a systemd service with the web dashboard (it asks sudo for that);
 #   - a Linux SSH session could be either, so it asks;
-#   - when Arman VPN is already installed, it asks: update (the default)
+#   - when Pani VPN is already installed, it asks: update (the default)
 #     or remove, and on remove whether to delete the accounts too.
 # Questions are read from the terminal; without one (automation) the
 # default answer is taken, so a rerun updates. Accounts and settings stay.
@@ -24,7 +24,7 @@
 #   core/scripts/install-systemd.sh
 set -euo pipefail
 
-REPO="armanlife/arman-vpn-client"
+REPO="reza-1985/pani-vpn"
 RAW="https://raw.githubusercontent.com/$REPO/main/install.sh"
 VERSION="${VERSION:-latest}"
 if [ "$VERSION" = "latest" ]; then
@@ -66,14 +66,14 @@ AUTOSTART_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/arman-vpn.desktop"
 APP_DATA="$DATA_HOME/arman-vpn"
 
 # The macOS app's.
-MAC_APP="Arman VPN.app"
+MAC_APP="Pani VPN.app"
 MAC_AGENT="$HOME/Library/LaunchAgents/com.arman.firefoxvpn.plist"
-MAC_DATA="$HOME/Library/Application Support/Arman VPN"
+MAC_DATA="$HOME/Library/Application Support/Pani VPN"
 
 # The TUN mode's service, which the app installs for the whole computer the
 # first time the mode is chosen (core/cmd/arman-vpn-tun).
 TUN_LINUX="/opt/arman-vpn-tun/arman-vpn-tun"
-TUN_MAC="/Library/Application Support/Arman VPN TUN/arman-vpn-tun"
+TUN_MAC="/Library/Application Support/Pani VPN TUN/arman-vpn-tun"
 
 # The same before 1.0.9 (LEGACY_NAME): an install or an update moves them
 # to the new names, a removal removes them.
@@ -106,7 +106,7 @@ esac
 rule() { local i; for ((i = 0; i < $1; i++)); do printf '%s' "$LINE"; done; }
 
 banner() {
-  printf '\n  %s%sArman VPN%s %sinstaller%s\n' "$BOLD" "$FOX" "$OFF" "$DIM" "$OFF"
+  printf '\n  %s%sPani VPN%s %sinstaller%s\n' "$BOLD" "$FOX" "$OFF" "$DIM" "$OFF"
   printf '  %s%s%s\n' "$DIM" "$(rule 34)" "$OFF"
   field "System" "$(os_name)"
   field "Processor" "$(processor_name)"
@@ -555,17 +555,17 @@ EOF
 # writable). Downloaded this way it carries no quarantine flag, so macOS
 # opens it without asking.
 install_mac_app() {
-  local file="Arman-VPN-macOS.dmg" dest=/Applications
+  local file="Pani-VPN-macOS.dmg" dest=/Applications
   [ -w "$dest" ] || dest="$HOME/Applications"
   mkdir -p "$dest"
   download "$file"
   mkdir "$tmp/mnt"
   hdiutil attach -nobrowse -readonly -quiet -mountpoint "$tmp/mnt" "$tmp/$file" || die "could not open $file"
   mounted="$tmp/mnt"
-  [ -d "$tmp/mnt/$MAC_APP" ] || die "not an Arman VPN disk image"
+  [ -d "$tmp/mnt/$MAC_APP" ] || die "not a Pani VPN disk image"
   # A running copy quits first, so the new one replaces it; so does the
   # app under its name before 1.0.9, which an update may have kept.
-  osascript -e 'quit app "Arman VPN"' >/dev/null 2>&1 || true
+  osascript -e 'quit app "Pani VPN"' >/dev/null 2>&1 || true
   osascript -e "quit app \"$LEGACY_NAME\"" >/dev/null 2>&1 || true
   rm -rf "$dest/$MAC_APP" "$dest/$LEGACY_MAC_APP"
   ditto "$tmp/mnt/$MAC_APP" "$dest/$MAC_APP"
@@ -578,9 +578,9 @@ install_mac_app() {
   hdiutil detach -quiet "$tmp/mnt" || true
   mounted=""
   ok "installed in $dest/$MAC_APP"
-  printf '\n  %s%s Arman VPN is installed.%s\n' "$GREEN$BOLD" "$TICK" "$OFF"
+  printf '\n  %s%s Pani VPN is installed.%s\n' "$GREEN$BOLD" "$TICK" "$OFF"
   section "Open it"
-  field "Launchpad" "Arman VPN in Launchpad or Applications"
+  field "Launchpad" "Pani VPN in Launchpad or Applications"
   field "Command" "open \"$dest/$MAC_APP\"" "$CYAN"
   field "Update" "run the same install command again (it also removes)"
   printf '\n'
@@ -611,7 +611,7 @@ remove_desktop() {
     fi
   fi
   if [ "$OS" = "Darwin" ]; then
-    osascript -e 'quit app "Arman VPN"' >/dev/null 2>&1 || true
+    osascript -e 'quit app "Pani VPN"' >/dev/null 2>&1 || true
     osascript -e "quit app \"$LEGACY_NAME\"" >/dev/null 2>&1 || true
     rm -rf "/Applications/$MAC_APP" "$HOME/Applications/$MAC_APP" \
       "/Applications/$LEGACY_MAC_APP" "$HOME/Applications/$LEGACY_MAC_APP"
@@ -653,7 +653,7 @@ detect() {
 }
 
 # auto: with no argument, find what to do: install what the machine needs,
-# or, when Arman VPN is already there, update it or remove it.
+# or, when Pani VPN is already there, update it or remove it.
 auto() {
   local n installed=1
   # A Linux machine without a graphical session gets the service, which
@@ -662,7 +662,7 @@ auto() {
     need_root
   fi
   if has_app && has_service; then
-    n="$(choose 1 "Arman VPN is installed both as the app and as the service. Which one?"       "the app" "the service with the web panel")"
+    n="$(choose 1 "Pani VPN is installed both as the app and as the service. Which one?"       "the app" "the service with the web panel")"
     if [ "$n" = 1 ]; then KIND=desktop; else KIND=server; fi
   elif has_app; then
     KIND=desktop
@@ -685,7 +685,7 @@ auto() {
   if [ "$installed" = 1 ]; then
     local what="the app"
     [ "$KIND" = desktop ] || what="the service"
-    n="$(choose 1 "Arman VPN ($what) is already installed." "update to the newest version" "remove it")"
+    n="$(choose 1 "Pani VPN ($what) is already installed." "update to the newest version" "remove it")"
     if [ "$n" = 2 ]; then
       n="$(choose 1 "Delete its accounts and settings too?" "no, keep them" "yes, delete them")"
       [ "$n" = 1 ] || PURGE=1
