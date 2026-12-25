@@ -368,9 +368,9 @@ HomePlace homeLocation(
 }) {
   final proxy = status.proxy;
   final exit = status.exit;
-  // Through WARP alone no location is chosen: where WARP leaves, once a
-  // test found it.
-  if (status.warpOnly) {
+  // Through WARP alone (explicit or automatic with no accounts), no
+  // Mozilla location is used: show where WARP leaves, once a test found it.
+  if (status.warpOnly || (status.totalAccounts == 0 && status.warpAvailable)) {
     if (connected && exit != null && exit.countryCode.length == 2) {
       return HomePlace(
         exit.countryCode,

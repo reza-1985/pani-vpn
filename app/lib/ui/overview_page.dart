@@ -1036,7 +1036,7 @@ class _HomePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
     decoration: ShapeDecoration(
       color: palette.card,
       shape: StadiumBorder(side: BorderSide(color: palette.cardBorder)),
@@ -1632,9 +1632,9 @@ class _PhoneHome extends StatelessWidget {
         Padding(
           padding: EdgeInsets.fromLTRB(
             side,
-            top + 14,
+            top + 10,
             side,
-            MediaQuery.paddingOf(context).bottom + 94,
+            MediaQuery.paddingOf(context).bottom + 78,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1661,11 +1661,13 @@ class _PhoneHome extends StatelessWidget {
                 ]),]),
               ),
               const Spacer(),
-              SizedBox(height: short ? 4 : 12), Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
               Center(
                 child: _PowerOrb(
                   palette: p,
-                  scale: short ? 0.68 : 1,
+                  scale: short
+                      ? 0.62
+                      : ((box.maxHeight - 520) / 310).clamp(0.70, 0.84),
                   // A TV starts on the switch, its ring showing.
                   autofocus: Platform.isAndroid && AndroidCore.isTv,
                   on: on,
@@ -1687,7 +1689,7 @@ class _PhoneHome extends StatelessWidget {
                   status.totalAccounts == 0 &&
                   !status.warpOnly &&
                   status.warpAvailable) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Center(
                   child: FilledButton.tonalIcon(
                     onPressed: () =>
@@ -1701,49 +1703,111 @@ class _PhoneHome extends StatelessWidget {
                   ),
                 ),
               ],
-              SizedBox(height: short ? 8 : 14),
-             AnimatedOpacity(opacity: (connected && !core.switchingProxy && !connecting) ? 0.0 : 1.0, duration: const Duration(milliseconds: 450), child:  Text(
-                label,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: connecting ? p.busy : (on ? accent : p.text),
+              if (!(connected && !core.switchingProxy && !connecting)) ...[
+                SizedBox(height: short ? 6 : 10),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: connecting ? p.busy : (on ? accent : p.text),
+                  ),
                 ),
-              )),
-              const SizedBox(height: 8),
-              if (connected)
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _HomeDelay(core: core, palette: p, onOpenWarp: onOpenWarp),
-                    _ActiveProtocolPill(status: status, palette: p, accent: accent),
-                    SessionTimerPill(
-                      active: connected,
-                      background: p.card,
-                      border: p.cardBorder,
-                      textColor: p.text,
-                      mutedColor: p.muted,
+                const SizedBox(height: 6),
+              ] else
+                SizedBox(height: short ? 6 : 10),
+              if (connected) ...[
+                Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _HomeDelay(
+                          core: core,
+                          palette: p,
+                          onOpenWarp: onOpenWarp,
+                          showWarpNote: false,
+                        ),
+                        const SizedBox(width: 6),
+                        _ActiveProtocolPill(
+                          status: status,
+                          palette: p,
+                          accent: accent,
+                        ),
+                        const SizedBox(width: 6),
+                        SessionTimerPill(
+                          active: connected,
+                          background: p.card,
+                          border: p.cardBorder,
+                          textColor: p.text,
+                          mutedColor: p.muted,
+                        ),
+                      ],
                     ),
-                    if (ip.isNotEmpty)
-                      _HomePill(
-                        palette: p,
-                        child: Text(
-                          '${l.publicIp} ${ltr(ip)}',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: p.muted,
+                  ),
+                ),
+                if (status.warpActive &&
+                    !status.warpOnly &&
+                    status.totalAccounts > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Center(
+                      child: InkWell(
+                        onTap: onOpenWarp,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const CloudflareLogo(height: 10),
+                              const SizedBox(width: 5),
+                              Text(
+                                l.warpHelped,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: warpOrange,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    if (status.upstreamProxy.isNotEmpty)
-                      _UpstreamProxyPill(
-                        address: status.upstreamProxy,
-                        palette: p,
-                        onPressed: onOpenUpstreamProxy,
-                      ),
-                  ],
-                )
+                    ),
+                  ),
+                if (ip.isNotEmpty || status.upstreamProxy.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (ip.isNotEmpty)
+                          _HomePill(
+                            palette: p,
+                            child: Text(
+                              '${l.publicIp} ${ltr(ip)}',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: p.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        if (status.upstreamProxy.isNotEmpty)
+                          _UpstreamProxyPill(
+                            address: status.upstreamProxy,
+                            palette: p,
+                            onPressed: onOpenUpstreamProxy,
+                          ),
+                      ],
+                    ),
+                  ),
+              ]
               else if (warpBusy)
                 // WARP coming up, or looking for a new tunnel: a wait, said
                 // before any test fails.
@@ -2172,7 +2236,7 @@ class _PhoneHome extends StatelessWidget {
                   ),
                 ),
               ],
-              SizedBox(height: short ? 12 : 20),
+              SizedBox(height: short ? 8 : 12),
               _UpdateNotice(core: core, settings: settings, palette: p),
               _UdpNotice(status: status, settings: settings, palette: p),
               _UpstreamLoopNotice(status: status, palette: p),
@@ -2194,16 +2258,14 @@ class _PhoneHome extends StatelessWidget {
                           palette: p,
                           place: place,
                           accent: accent,
-                          badge: (status.warpOnly ||
-                                  (status.totalAccounts == 0 &&
-                                      status.warpActive))
+                          badge: _showFreeBadge(status, place)
                               ? const FreeNoAdsBadge()
                               : null,
                           onTap: onOpenServers,
                           compact: true,
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: _showLiveTraffic(status)
                             ? LiveTrafficCard(
@@ -2231,13 +2293,13 @@ class _PhoneHome extends StatelessWidget {
                   palette: p,
                   place: place,
                   accent: accent,
-                  badge: (status.warpOnly ||
-                          (status.totalAccounts == 0 && status.warpActive))
+                  badge: _showFreeBadge(status, place)
                       ? const FreeNoAdsBadge()
                       : null,
                   onTap: onOpenServers,
+                  compact: true,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 _showLiveTraffic(status)
                     ? LiveTrafficCard(
                         traffic: status.traffic,
@@ -2260,6 +2322,12 @@ class _PhoneHome extends StatelessWidget {
       ],
     );
   }
+
+  static bool _showFreeBadge(CoreStatus status, HomePlace place) =>
+      (status.warpOnly ||
+          (status.totalAccounts == 0 && status.warpAvailable)) &&
+      (place.flag.toUpperCase() == 'IR' ||
+          place.flag.toUpperCase() == warpPlace);
 
   static bool _showLiveTraffic(CoreStatus status) {
     final usage = status.activeAccount?.usage;
@@ -2355,6 +2423,7 @@ class _HomeDelay extends StatelessWidget {
     required this.core,
     required this.palette,
     this.onOpenWarp,
+    this.showWarpNote = true,
   });
 
   final CoreController core;
@@ -2362,6 +2431,7 @@ class _HomeDelay extends StatelessWidget {
 
   /// Opens WARP's settings from the line that says WARP helped.
   final VoidCallback? onOpenWarp;
+  final bool showWarpNote;
 
   @override
   Widget build(BuildContext context) {
@@ -2394,23 +2464,24 @@ class _HomeDelay extends StatelessWidget {
               ? null
               : () => runShowingErrors(context, core.runTest),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (core.testing)
                   const SizedBox.square(
-                    dimension: 12,
+                    dimension: 11,
                     child: CircularProgressIndicator(strokeWidth: 1.5),
                   )
                 else
-                  Icon(Icons.bolt_rounded, size: 16, color: color),
+                  Icon(Icons.bolt_rounded, size: 14, color: color),
                 const SizedBox(width: 4),
                 Text(
                   text,
-                  style: theme.textTheme.labelLarge?.copyWith(
+                  style: theme.textTheme.labelMedium?.copyWith(
                     color: color,
                     fontWeight: FontWeight.w700,
+                    fontSize: 12,
                   ),
                 ),
               ],
@@ -2422,7 +2493,8 @@ class _HomeDelay extends StatelessWidget {
     final status = core.status;
     // Mozilla through WARP: said under the delay, in WARP's orange. Through
     // WARP alone the location card says it already.
-    final viaWarp = status != null && status.warpActive && !status.warpOnly;
+    final viaWarp =
+        showWarpNote && status != null && status.warpActive && !status.warpOnly;
     if (!viaWarp) return pill;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -2492,9 +2564,10 @@ class _ActiveProtocolPill extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             ltr(proto),
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: palette.text,
               fontWeight: FontWeight.w600,
+              fontSize: 12,
             ),
           ),
         ],

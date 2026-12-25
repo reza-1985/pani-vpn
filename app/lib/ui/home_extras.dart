@@ -139,7 +139,7 @@ class _SessionTimerPillState extends State<SessionTimerPill> {
         ? Duration.zero
         : DateTime.now().difference(_startedAt!);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: ShapeDecoration(
         color: widget.background,
         shape: StadiumBorder(side: BorderSide(color: widget.border)),
@@ -147,13 +147,14 @@ class _SessionTimerPillState extends State<SessionTimerPill> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.schedule_rounded, size: 13, color: widget.mutedColor),
-          const SizedBox(width: 5),
+          Icon(Icons.schedule_rounded, size: 12, color: widget.mutedColor),
+          const SizedBox(width: 4),
           Text(
             ltr(_fmt(elapsed)),
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: widget.textColor,
               fontWeight: FontWeight.w600,
+              fontSize: 12,
             ),
           ),
         ],
@@ -197,7 +198,7 @@ class _QuickSwitcherRowState extends State<QuickSwitcherRow> {
     final upper = code.toUpperCase();
     final st = widget.status;
     final onWarp =
-        st.warpOnly || (st.totalAccounts == 0 && st.warpActive);
+        st.warpOnly || (st.totalAccounts == 0 && st.warpAvailable);
     if (upper == warpPlace) return onWarp;
     if (onWarp) return false;
     final sel = st.selection.trim().toUpperCase();
@@ -226,57 +227,67 @@ class _QuickSwitcherRowState extends State<QuickSwitcherRow> {
       builder: (context, _) {
         final items = widget.settings.quickServers;
         return Center(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < items.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 7),
-                  _QuickChip(
-                    code: items[i],
-                    selected: _isSelected(items[i]),
-                    busy: _busyCode == items[i].toUpperCase(),
-                    cardColor: widget.cardColor,
-                    borderColor: widget.borderColor,
-                    textColor: widget.textColor,
-                    onTap: () => _select(items[i]),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < items.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 6),
+                        _QuickChip(
+                          code: items[i],
+                          selected: _isSelected(items[i]),
+                          busy: _busyCode == items[i].toUpperCase(),
+                          cardColor: widget.cardColor,
+                          borderColor: widget.borderColor,
+                          textColor: widget.textColor,
+                          onTap: () => _select(items[i]),
+                        ),
+                      ],
+                    ],
                   ),
-                ],
-                if (items.isNotEmpty) const SizedBox(width: 7),
-                Tooltip(
-                  message: fa ? 'شخصی‌سازی سرورهای سریع' : 'Customize quick servers',
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: () => showQuickServersEditor(
-                        context,
-                        core: widget.core,
-                        settings: widget.settings,
+                ),
+              ),
+              if (items.isNotEmpty) const SizedBox(width: 6),
+              Tooltip(
+                message: fa
+                    ? 'شخصی‌سازی سرورهای سریع'
+                    : 'Customize quick servers',
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => showQuickServersEditor(
+                      context,
+                      core: widget.core,
+                      settings: widget.settings,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 5.5,
                       ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: widget.cardColor,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: widget.borderColor),
-                        ),
-                        child: Icon(
-                          Icons.tune_rounded,
-                          size: 14,
-                          color: widget.mutedColor,
-                        ),
+                      decoration: BoxDecoration(
+                        color: widget.cardColor,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: widget.borderColor),
+                      ),
+                      child: Icon(
+                        Icons.tune_rounded,
+                        size: 14,
+                        color: widget.mutedColor,
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
@@ -313,8 +324,8 @@ class _QuickChip extends StatelessWidget {
 
     final inner = Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isWarp ? 12 : 10,
-        vertical: 6,
+        horizontal: isWarp ? 10 : 8,
+        vertical: 5,
       ),
       decoration: BoxDecoration(
         color: selected
@@ -322,7 +333,7 @@ class _QuickChip extends StatelessWidget {
                   ? const Color(0xFF231F36)
                   : _brandPurple.withValues(alpha: 0.18))
             : cardColor,
-        borderRadius: BorderRadius.circular(18.5),
+        borderRadius: BorderRadius.circular(18),
         border: selected ? null : Border.all(color: borderColor),
       ),
       child: Row(
@@ -330,18 +341,18 @@ class _QuickChip extends StatelessWidget {
         children: [
           if (busy)
             const SizedBox.square(
-              dimension: 12,
-              child: CircularProgressIndicator(strokeWidth: 1.8),
+              dimension: 11,
+              child: CircularProgressIndicator(strokeWidth: 1.7),
             )
           else if (!isWarp)
-            CountryFlag(code: upper, width: 17),
-          if (busy || !isWarp) const SizedBox(width: 5),
+            CountryFlag(code: upper, width: 15),
+          if (busy || !isWarp) const SizedBox(width: 4),
           Text(
             ltr(upper),
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: selected ? Colors.white : textColor,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              fontSize: 12,
+              fontSize: 11.5,
             ),
           ),
         ],
@@ -705,10 +716,10 @@ class _LiveTrafficCardState extends State<LiveTrafficCard> {
         onTap: widget.onTap,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            widget.compact ? 14 : 18,
-            widget.compact ? 12 : 16,
-            widget.compact ? 14 : 18,
+            widget.compact ? 14 : 16,
             widget.compact ? 10 : 12,
+            widget.compact ? 14 : 16,
+            widget.compact ? 8 : 9,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -797,9 +808,9 @@ class _LiveTrafficCardState extends State<LiveTrafficCard> {
                   ),
                 ],
               ),
-              SizedBox(height: widget.compact ? 8 : 12),
+              SizedBox(height: widget.compact ? 6 : 8),
               SizedBox(
-                height: widget.compact ? 26 : 36,
+                height: widget.compact ? 24 : 28,
                 child: CustomPaint(
                   painter: _SparklinePainter(_samples),
                 ),
