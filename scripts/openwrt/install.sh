@@ -133,9 +133,9 @@ LAN_IP="${LAN_IP%%/*}"
 
 if [ ! -f "$DATA_DIR/config.json" ]; then
     SETUP_OUT=$("$APP_DIR/pani-vpn-core" -setup-server pani -data-dir "$DATA_DIR" || true)
-    # Bind dashboard to LAN IP without login prompt (protected by OpenWrt LAN firewall)
-    # and keep local SOCKS5 proxy open on 127.0.0.1 for TUN.
-    sed -i "s/0\.0\.0\.0:10820/${LAN_IP}:10820/g; s/0\.0\.0\.0:10810/127.0.0.1:10810/g; s/\"username\": \"[^\"]*\"/\"username\": \"\"/g; s/\"password\": \"[^\"]*\"/\"password\": \"\"/g; s/\"password_hash\": \"[^\"]*\"/\"password_hash\": \"\"/g" "$DATA_DIR/config.json"
+    # Bind dashboard to LAN IP without login prompt (protected by OpenWrt LAN firewall),
+    # keep local SOCKS5 proxy open on 127.0.0.1 for TUN, and raise max_connections for LAN.
+    sed -i "s/0\.0\.0\.0:10820/${LAN_IP}:10820/g; s/0\.0\.0\.0:10810/127.0.0.1:10810/g; s/\"max_connections\": 256/\"max_connections\": 1024/g; s/\"username\": \"[^\"]*\"/\"username\": \"\"/g; s/\"password\": \"[^\"]*\"/\"password\": \"\"/g; s/\"password_hash\": \"[^\"]*\"/\"password_hash\": \"\"/g" "$DATA_DIR/config.json"
 fi
 
 /etc/init.d/pani-vpn enable
