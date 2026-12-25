@@ -3,7 +3,7 @@ name: Build
 on:
   push:
     branches: [main, 'test/**']
-    paths-ignore: ['**.md', 'docs/images/**', 'docs/screenshots/**', 'docs/readme/**', 'LICENSE']
+    paths-ignore: ['**.md', 'docs/images/**', 'docs/screenshots/**', 'docs/readme/**', 'LICENSE', 'scripts/openwrt/**']
   workflow_dispatch:
 
 permissions:
