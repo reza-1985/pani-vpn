@@ -9,3 +9,4 @@ app/android/hev-socks5-tunnel/** -text linguist-vendored
 *.png binary
 *.webp binary
 *.ico binary
+*.svg text eol=lf
