@@ -342,7 +342,7 @@ function flag(code, recommended = false) {
   code = (code || "").toUpperCase();
   if (recommended || code === "REC") return el("span", { class: "flag rec", title: "Recommended" }, icon("star"));
   if (!/^[A-Z]{2}$/.test(code)) return el("span", { class: "code", text: code || "?" });
-  const img = el("img", { class: "flag", src: `flags/${code.toLowerCase()}.svg`, alt: code, title: code, loading: "lazy" });
+  const img = el("img", { class: "flag", src: `flags/${code.toLowerCase()}.svg?v=2`, alt: code, title: code, loading: "lazy" });
   img.addEventListener("error", () => img.replaceWith(el("span", { class: "code", text: code })));
   return img;
 }

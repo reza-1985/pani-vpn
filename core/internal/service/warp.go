@@ -246,7 +246,7 @@ func (d *Daemon) useWarp(ctx context.Context, n config.Network) bool {
 		return false
 	}
 	warpActive.Store(true)
-	warpOnlySession.Store(true)
+	warpOnlySession.Store(false)
 	if err := configureAPIRelay(n); err != nil {
 		logx.Warn("WARP: routing through it failed err=%s", logx.Err(err))
 		warpActive.Store(false)
@@ -258,6 +258,7 @@ func (d *Daemon) useWarp(ctx context.Context, n config.Network) bool {
 // dropWarp sends the connections directly again and stops the engine: on
 // another network, or when WARP is turned off.
 func dropWarp(n config.Network) {
+	warpOnlySession.Store(false)
 	if !warpActive.Swap(false) {
 		warp.Default.Stop()
 		return
@@ -272,6 +273,7 @@ func dropWarp(n config.Network) {
 // resetWarp stops the engine and sends the connections directly until WARP
 // is started again (the next connection decides).
 func resetWarp(n config.Network, why string) {
+	warpOnlySession.Store(false)
 	if warp.Default.Address() == "" && !warpActive.Load() {
 		return
 	}

@@ -287,7 +287,7 @@ func (s *dashboardServer) guard(next http.Handler) http.Handler {
 			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
 		}
 		if strings.HasPrefix(r.URL.Path, "/flags/") || strings.HasPrefix(r.URL.Path, appPath+"flags/") {
-			h.Set("Cache-Control", "public, max-age=604800")
+			h.Set("Cache-Control", "public, max-age=3600")
 		} else {
 			h.Set("Cache-Control", "no-store")
 		}
