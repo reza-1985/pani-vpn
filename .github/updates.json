@@ -3,5 +3,34 @@
   "linux": "1.0.19",
   "macos": "1.0.33",
   "openwrt": "1.0.33",
-  "windows": "1.0.33"
+  "windows": "1.0.33",
+  "announcements": [
+    {
+      "id": "new-year-2027",
+      "revision": 1,
+      "enabled": true,
+      "type": "info",
+      "priority": 10,
+      "dismissible": true,
+      "display": {
+        "mode": "once"
+      },
+      "platforms": [
+        "android",
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "min_app_version": "1.0.33",
+      "expires_at": "2027-01-05T23:59:59Z",
+      "title": {
+        "fa": "🎅 سال نو میلادی مبارک!",
+        "en": "🎅 Happy Holidays & New Year 2027!"
+      },
+      "message": {
+        "fa": "پانی‌وی‌پی‌ان تعطیلات شاد و سال نو میلادی پر از آزادی، سرعت و آرامش را برایتان آرزو می‌کند. 🎄✨",
+        "en": "Wishing you joyful holidays and a fast, free, and bright New Year ahead with Pani VPN! 🎄✨"
+      }
+    }
+  ]
 }
