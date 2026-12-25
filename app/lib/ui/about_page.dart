@@ -256,7 +256,11 @@ class _UpdateAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([core, Updates.failure]),
+    listenable: Listenable.merge([
+      core,
+      Updates.failure,
+      Updates.androidDownload,
+    ]),
     builder: (context, _) {
       final l = AppLocalizations.of(context);
       final muted = Theme.of(context).textTheme.bodySmall
@@ -272,6 +276,56 @@ class _UpdateAction extends StatelessWidget {
             ),
           );
       if (update == null) {
+        if (Platform.isAndroid) {
+          final android = Updates.androidDownload.value;
+          final mine = android != null && android.version == release.version;
+          if (mine && android.downloading) {
+            final info = formatDownloadProgress(
+              android.progress,
+              received: android.received,
+              total: android.total,
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  info.isEmpty
+                      ? l.updateDownloading(release.version)
+                      : '${l.updateDownloading(release.version)} $info',
+                  style: muted,
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: android.progress,
+                    minHeight: 6,
+                  ),
+                ),
+              ],
+            );
+          }
+          final failure = Updates.failure.value;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (failure != null) ...[
+                Tooltip(
+                  message: failure,
+                  child: Text(l.updateFailed(release.version), style: muted),
+                ),
+                const SizedBox(height: 8),
+              ],
+              button(
+                failure != null ? l.tryAgain : l.updateNow,
+                failure != null
+                    ? Icons.refresh_rounded
+                    : Icons.system_update_alt_rounded,
+                () => Updates.update(release),
+              ),
+            ],
+          );
+        }
         return release.url.isEmpty
             ? const SizedBox.shrink()
             : button(
@@ -282,18 +336,31 @@ class _UpdateAction extends StatelessWidget {
       }
       final mine = update.version == release.version;
       if (mine && (update.downloading || update.installing)) {
+        final info = update.downloading
+            ? formatDownloadProgress(
+                update.progress,
+                received: update.done,
+                total: update.total,
+              )
+            : '';
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               update.downloading
-                  ? l.updateDownloading(release.version)
+                  ? (info.isEmpty
+                        ? l.updateDownloading(release.version)
+                        : '${l.updateDownloading(release.version)} $info')
                   : l.updateInstalling(release.version),
               style: muted,
             ),
             const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value: update.downloading ? update.progress : null,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: update.downloading ? update.progress : null,
+                minHeight: 6,
+              ),
             ),
           ],
         );

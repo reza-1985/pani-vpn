@@ -215,7 +215,11 @@ func (d *Daemon) StatusView() (StatusView, error) {
 	view.AutoConnecting = d.autoConnect != nil
 	view.ConnectPending = d.connectAttempt != nil
 	view.ConnectFailure = d.connectFailure
-	view.Selection = cfg.Proxy.Country
+	if d.autoWarpOnly(cfg.Network) {
+		view.Selection = ""
+	} else {
+		view.Selection = cfg.Proxy.Country
+	}
 	view.NetworkChangedAt = d.networkChangedAt
 	view.NoNetwork = netstate.ReportedDown()
 	view.UpstreamProxy = cfg.Network.UpstreamProxyInUse()

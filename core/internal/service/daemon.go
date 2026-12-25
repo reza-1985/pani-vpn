@@ -674,7 +674,7 @@ func (d *Daemon) networkChange(up bool) {
 	// needed WARP before goes through it at the next connection. Through
 	// WARP alone, WARP starts again on the new network, with the gateways
 	// that worked on its operator.
-	only := warpOnly(d.config().Network)
+	only := d.autoWarpOnly(d.config().Network)
 	always := warpAlways(d.config().Network)
 	if !only && !always {
 		dropWarp(d.config().Network)
@@ -917,6 +917,7 @@ func (d *Daemon) accountsChanged() error {
 			return fmt.Errorf("saving account order: %w", err)
 		}
 	}
+	prevLen := d.mgr.Len()
 	if err := d.mgr.Reload(enabled); err != nil {
 		return err
 	}
@@ -931,6 +932,18 @@ func (d *Daemon) accountsChanged() error {
 	}
 	engine := d.currentEngine()
 	if engine == nil {
+		d.RequestRestart()
+		return nil
+	}
+	if _, src := engine.selection(); src == "warp_only" && !warpOnly(cfg.Network) && d.mgr.Len() > 0 {
+		logx.Info("account added while on automatic WARP; restarting to use Mozilla servers")
+		warpOnlySession.Store(false)
+		warpActive.Store(false)
+		d.RequestRestart()
+		return nil
+	}
+	if prevLen > 0 && d.mgr.Len() == 0 && warp.Available() {
+		logx.Info("last account removed; restarting to use automatic WARP")
 		d.RequestRestart()
 		return nil
 	}

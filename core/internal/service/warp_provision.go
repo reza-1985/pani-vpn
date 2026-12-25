@@ -39,7 +39,7 @@ type warpProvision struct {
 // connection test through Mozilla passed.
 func (d *Daemon) provisionWarp() {
 	n := d.config().Network
-	if !warpWanted(n) && !warpOnly(n) {
+	if !warpWanted(n) && !d.autoWarpOnly(n) {
 		return
 	}
 	if warp.HasIdentity(warpDir) || warp.Default.Address() != "" {

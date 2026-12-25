@@ -504,6 +504,10 @@ class _ServersPageState extends State<ServersPage> {
                     ),
                     selected: chosen == _warpChoice,
                     busy: _busy == _warpChoice,
+                    pinned: widget.settings.quickServers.any(
+                      (c) => c.toUpperCase() == warpPlace,
+                    ),
+                    onTogglePin: () => _togglePin(warpPlace),
                     onTap: () => _choose(_warpChoice),
                   )
                 else
@@ -519,12 +523,34 @@ class _ServersPageState extends State<ServersPage> {
                   ),
                   selected: chosen == loc.code.toLowerCase(),
                   busy: _busy?.toLowerCase() == loc.code.toLowerCase(),
+                  pinned: widget.settings.quickServers.any(
+                    (c) => c.toUpperCase() == loc.code.toUpperCase(),
+                  ),
+                  onTogglePin: () => _togglePin(loc.code),
                   onTap: () => _choose(loc.code),
                 ),
             ],
           ),
       ],
     );
+  }
+
+  void _togglePin(String code) {
+    final ok = widget.settings.toggleQuickServer(code);
+    if (!ok && mounted) {
+      final fa = Localizations.localeOf(context).languageCode == 'fa';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            fa
+                ? 'حداکثر ${AppSettings.maxQuickServers} سرور می‌توانید پین کنید.'
+                : 'You can pin up to ${AppSettings.maxQuickServers} quick servers.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (mounted) setState(() {});
   }
 
   /// WARP as a row of the list, with its delay from its last test.
@@ -793,6 +819,8 @@ class _ChoiceRow extends StatelessWidget {
     required this.onTap,
     this.subtitle,
     this.delay,
+    this.pinned,
+    this.onTogglePin,
   });
 
   final Widget leading;
@@ -801,6 +829,8 @@ class _ChoiceRow extends StatelessWidget {
   final Widget? delay;
   final bool selected;
   final bool busy;
+  final bool? pinned;
+  final VoidCallback? onTogglePin;
   final VoidCallback onTap;
 
   @override
@@ -847,7 +877,33 @@ class _ChoiceRow extends StatelessWidget {
                 ),
               ),
               if (delay != null) ...[const SizedBox(width: 10), delay!],
-              const SizedBox(width: 6),
+              if (onTogglePin != null) ...[
+                const SizedBox(width: 2),
+                IconButton(
+                  tooltip: pinned == true
+                      ? (Localizations.localeOf(context).languageCode == 'fa'
+                            ? 'حذف از سرورهای سریع'
+                            : 'Remove from quick servers')
+                      : (Localizations.localeOf(context).languageCode == 'fa'
+                            ? 'افزودن به سرورهای سریع'
+                            : 'Pin to quick servers'),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  icon: Icon(
+                    pinned == true
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    size: 19,
+                    color: pinned == true ? warpOrange : scheme.outline,
+                  ),
+                  onPressed: onTogglePin,
+                ),
+              ],
+              const SizedBox(width: 4),
               SizedBox.square(
                 dimension: 24,
                 child: busy

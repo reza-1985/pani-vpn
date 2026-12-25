@@ -22,19 +22,19 @@ runs:
     - shell: bash
       env:
         PLATFORMS: ${{ inputs.platforms }}
-        RELEASE: https://github.com/arman-org/Aether/releases/download/arman-v2.5.0-1
+        RELEASE: https://github.com/patterniha/Aether/releases/download/v2.5.4
       run: |
         set -euo pipefail
         pinned() {
           case "$1" in
-            aether-android-arm64-v8a.tar.gz) echo 376b27f4eff616f312827bd848e314033355d37e51b0d71e20a0d7296ff3067d ;;
-            aether-android-armeabi-v7a.tar.gz) echo 74343b384042dd58e24524d67ebb02eafd4a626760e0ae66a7649dcd90b72359 ;;
-            aether-android-x86_64.tar.gz) echo c103b80f72c9a88b607c3f614152ee8875ac1f84a1bebd9091d9448c6f00c896 ;;
-            aether-linux-arm64.tar.gz) echo b6802d6429ed3308ded62b2f1c5dfca53a48c320522377745dc30be52cd076d1 ;;
-            aether-linux-x86_64.tar.gz) echo 82538f20dd289c653dd25866d0f0a6e5bf188f577fec0b1e43ae51fd13a492b0 ;;
-            aether-macos-arm64.tar.gz) echo bcc57c2ad097bad48e8bb3d6bcb926595891f9cc22de95fd2a3c6da28fcddd40 ;;
-            aether-macos-x86_64.tar.gz) echo e33261a4673be24bb18dd7c9bbd723a420ecb8a42d7f5341bd1e6b226a70d197 ;;
-            aether-windows-x86_64.zip) echo 770760c8ecfda6bf8ec65a82f0f470d6962a093f94b19f0872556111fb798fd4 ;;
+            aether-android-arm64.tar.gz) echo 6e39bf29d07fe5da5424a0a3ce804a830989cc69badacb49c49b346dd1a7ee0a ;;
+            aether-android-armv7.tar.gz) echo d274b1e680fbbfbb7a6b1d56cd4ceb1cceae034bf0f8df43c822d6aac4de31aa ;;
+            aether-android-x86_64.tar.gz) echo 4b1c2434d4acf1263ebf48728bd4bd638209d3a9b6b7448780f92d2d49928377 ;;
+            aether-linux-arm64.tar.gz) echo cf34c768f1d06a5bcef53255043017a8b097c870fb89477b4d2cd089d11f33bb ;;
+            aether-linux-x86_64.tar.gz) echo 8ab7c3aa9cbee8c9882ac224c4ba79239ca2c7fb167f1ebca6fb12c66070c6e3 ;;
+            aether-macos-arm64.tar.gz) echo 2073ac8f83c5cbbc35adb1ef0392845db2b98d154ef3c972faa5ba8143879a46 ;;
+            aether-macos-x86_64.tar.gz) echo c0485147f531e4eec4442441fd80a9642fd9a6e83695a698b98e69d18174fc43 ;;
+            aether-windows-x86_64.zip) echo 623521d52c60d87ab06b9485d7ab9ac506c6b8c48e1c9420a958ce5b6715b5c2 ;;
             *) echo "no pinned checksum for $1" >&2; return 1 ;;
           esac
         }
@@ -61,16 +61,17 @@ runs:
         if src.endswith(".zip"):
             with zipfile.ZipFile(src) as z:
                 for n in z.namelist():
-                    if n in names:
-                        with z.open(n) as f, open(os.path.join(dst, n), "wb") as out:
+                    base = os.path.basename(n)
+                    if base in names and not n.endswith("/"):
+                        with z.open(n) as f, open(os.path.join(dst, base), "wb") as out:
                             shutil.copyfileobj(f, out)
                         found = True
         else:
             with tarfile.open(src) as t:
                 for m in t.getmembers():
-                    name = m.name.removeprefix("./")
-                    if m.isfile() and name in names:
-                        with t.extractfile(m) as f, open(os.path.join(dst, name), "wb") as out:
+                    base = os.path.basename(m.name)
+                    if m.isfile() and base in names:
+                        with t.extractfile(m) as f, open(os.path.join(dst, base), "wb") as out:
                             shutil.copyfileobj(f, out)
                         found = True
         if not found:

@@ -285,6 +285,24 @@ begin
   end;
 end;
 
+// Close the running app (including its system tray instance) and its core
+// before files are replaced, without touching other apps' aether.exe copies.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+  AppDir: String;
+  PsCmd: String;
+begin
+  Result := '';
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM arman-vpn.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM arman-vpn-core.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  AppDir := ExpandConstant('{app}');
+  StringChangeEx(AppDir, '''', '''''', True);
+  PsCmd := '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process -Name ''aether'' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + ''', [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue"';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(500);
+end;
+
 // Installed: the new copy's own uninstall entry knows its folder now.
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
