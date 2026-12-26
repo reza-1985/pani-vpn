@@ -75,7 +75,7 @@ func configureAPIRelay(n config.Network) error {
 	if err := proxy.SetEdge(n.Edge); err != nil {
 		return fmt.Errorf("network.edge: %w", err)
 	}
-	if lastWarpOnly.Swap(warpOnly(n)) != warpOnly(n) {
+	if prevWarpOnly := lastWarpOnly.Swap(warpOnly(n)); prevWarpOnly != warpOnly(n) && !warpOnlySession.Load() {
 		// In or out of WARP alone: the next connection decides again.
 		warpActive.Store(false)
 	}

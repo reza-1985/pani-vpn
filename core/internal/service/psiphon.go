@@ -217,6 +217,8 @@ func (d *Daemon) stopPsiphonOnOff() {
 	psiphonStarting.Store(false)
 	psiphonViaWarp.Store(false)
 	warpOnlySession.Store(false)
+	warpActive.Store(false)
+	warpStarting.Store(false)
 	psiphon.Default.Stop()
 	if !defaultWarpOnStart.Load() && psiphonChosen.Swap(false) {
 		logx.Info("AI Server chosen for now=false (turned off)")

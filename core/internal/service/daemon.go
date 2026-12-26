@@ -324,6 +324,7 @@ func NewDaemon(paths DataPaths, forceVerbose bool) (*Daemon, error) {
 	warp.SetSNIFetch(fetchWarpSNI)
 	if defaultWarpOnStart.Load() && warp.Available() && !psiphonChosen.Load() {
 		warpChosen.Store(true)
+		lastWarpOnly.Store(warpOnly(cfg.Network))
 	}
 	return d, nil
 }

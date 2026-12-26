@@ -1,6 +1,13 @@
 package service
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/armanlife/arman-vpn-client/core/internal/config"
+	"github.com/armanlife/arman-vpn-client/core/internal/warp"
+)
 
 func TestParseCloudflareTraceWarp(t *testing.T) {
 	cases := []struct {
@@ -60,12 +67,14 @@ func TestStopPsiphonOnOffPreservesSelection(t *testing.T) {
 	psiphonActive.Store(true)
 	psiphonViaWarp.Store(true)
 	warpOnlySession.Store(true)
+	warpActive.Store(true)
+	warpStarting.Store(true)
 
 	d.stopPsiphonOnOff()
 	if !psiphonChosen.Load() {
 		t.Fatal("expected psiphonChosen to stay true on Android disconnect")
 	}
-	if psiphonActive.Load() || psiphonViaWarp.Load() || warpOnlySession.Load() {
+	if psiphonActive.Load() || psiphonViaWarp.Load() || warpOnlySession.Load() || warpActive.Load() || warpStarting.Load() {
 		t.Fatal("expected runtime flags cleared on disconnect")
 	}
 
@@ -73,5 +82,38 @@ func TestStopPsiphonOnOffPreservesSelection(t *testing.T) {
 	d.stopPsiphonOnOff()
 	if psiphonChosen.Load() {
 		t.Fatal("expected psiphonChosen cleared when defaultWarpOnStart is false")
+	}
+}
+
+func TestConfigureAPIRelayKeepsWarpActiveInWarpOnlySession(t *testing.T) {
+	prevLast := lastWarpOnly.Load()
+	prevActive := warpActive.Load()
+	prevSession := warpOnlySession.Load()
+	prevChosen := warpChosen.Load()
+	t.Cleanup(func() {
+		lastWarpOnly.Store(prevLast)
+		warpActive.Store(prevActive)
+		warpOnlySession.Store(prevSession)
+		warpChosen.Store(prevChosen)
+	})
+
+	fakeBin := filepath.Join(t.TempDir(), "aether")
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	warp.SetBinary(fakeBin)
+	t.Cleanup(func() { warp.SetBinary("") })
+
+	lastWarpOnly.Store(false)
+	warpChosen.Store(false)
+	warpActive.Store(true)
+	warpOnlySession.Store(true)
+
+	n := config.Network{WarpOnly: true, WarpEnabled: true}
+	if err := configureAPIRelay(n); err != nil {
+		t.Fatalf("configureAPIRelay: %v", err)
+	}
+	if !warpActive.Load() {
+		t.Fatal("expected warpActive preserved when entering warpOnly during active warpOnlySession")
 	}
 }
