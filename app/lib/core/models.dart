@@ -617,6 +617,7 @@ class CoreStatus {
       psiphonActive = _bool(_map(j['psiphon'])['active']),
       psiphonReady = _bool(_map(j['psiphon'])['ready']),
       psiphonStarting = _bool(_map(j['psiphon'])['starting']),
+      psiphonViaWarp = _bool(_map(j['psiphon'])['via_warp']),
       psiphonRegion = _str(_map(j['psiphon'])['region']),
       psiphonExitRegion = _str(_map(j['psiphon'])['exit_region']),
       networkChangedAt = _time(j['network_changed_at']),
@@ -670,7 +671,7 @@ class CoreStatus {
   final String warpSni;
   final String warpWay;
   final bool psiphonAvailable, psiphonChosen, psiphonActive, psiphonReady;
-  final bool psiphonStarting;
+  final bool psiphonStarting, psiphonViaWarp;
   final String psiphonRegion, psiphonExitRegion;
   bool get warpSearching =>
       psiphonStarting ||

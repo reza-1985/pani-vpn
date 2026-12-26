@@ -109,6 +109,7 @@ func Start(dataDir string, on bool) error {
 	if err != nil {
 		return err
 	}
+	service.SetDefaultWarpOnStart(true)
 	// The token of an earlier run would let the app trust whatever answers
 	// on the API port before this run has bound it; Run writes a new one
 	// once it has.

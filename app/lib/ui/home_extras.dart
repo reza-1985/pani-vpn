@@ -360,7 +360,7 @@ class _QuickChip extends StatelessWidget {
             CountryFlag(code: upper, width: 15),
           if (busy || !isWarp) const SizedBox(width: 4),
           Text(
-            ltr(isPsiphon ? 'Psiphon' : upper),
+            ltr(isPsiphon ? 'AI Server' : upper),
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: selected ? Colors.white : textColor,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
@@ -433,7 +433,7 @@ class _QuickServersEditorSheetState extends State<_QuickServersEditorSheet> {
   String _query = '';
   List<(String, String)> _options = [
     (warpPlace, 'WARP'),
-    (psiphonPlace, 'Psiphon'),
+    (psiphonPlace, 'AI Server'),
     ..._fallbackQuickCountries,
   ];
   bool _loading = true;
@@ -451,7 +451,7 @@ class _QuickServersEditorSheetState extends State<_QuickServersEditorSheet> {
       final merged = <(String, String)>[
         (warpPlace, 'WARP'),
         if (widget.core.status?.psiphonAvailable ?? false)
-          (psiphonPlace, 'Psiphon'),
+          (psiphonPlace, 'AI Server'),
       ];
       final seen = <String>{warpPlace, psiphonPlace};
       for (final loc in list.locations) {

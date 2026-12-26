@@ -1074,9 +1074,7 @@ func (d *Daemon) SetLocation(country string) error {
 		return err
 	}
 	if cfg.Proxy != prev.Proxy {
-		d.mu.Lock()
-		d.connectFailure = ""
-		d.mu.Unlock()
+		d.resetSwitchState(false)
 	}
 	return nil
 }

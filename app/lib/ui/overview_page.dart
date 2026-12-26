@@ -2438,13 +2438,11 @@ class _PhoneHome extends StatelessWidget {
   }
 
   static bool _showFreeBadge(CoreStatus status, HomePlace place) =>
-      (status.psiphonChosen ||
-          status.warpOnly ||
+      !status.psiphonChosen &&
+      (status.warpOnly ||
           (status.totalAccounts == 0 && status.warpAvailable)) &&
       (place.flag.toUpperCase() == 'IR' ||
-          place.flag.toUpperCase() == warpPlace ||
-          place.flag.toUpperCase() == psiphonPlace ||
-          status.psiphonChosen);
+          place.flag.toUpperCase() == warpPlace);
 
   static bool _showLiveTraffic(CoreStatus status) {
     final usage = status.activeAccount?.usage;
@@ -2612,7 +2610,11 @@ class _HomeDelay extends StatelessWidget {
     // Mozilla through WARP: said under the delay, in WARP's orange. Through
     // WARP alone the location card says it already.
     final viaWarp =
-        showWarpNote && status != null && status.warpActive && !status.warpOnly;
+        showWarpNote &&
+        status != null &&
+        status.warpActive &&
+        !status.warpOnly &&
+        !status.psiphonChosen;
     if (!viaWarp) return pill;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -2670,7 +2672,7 @@ class _ActiveProtocolPill extends StatelessWidget {
               ? status.psiphonRegion.toUpperCase()
               : 'Auto');
     final String proto = isPsiphon
-        ? 'Psiphon · $psiRegion'
+        ? 'AI Server · $psiRegion'
         : isWarp
         ? (way == 'h3-stun' ? 'WARP · H3+STUN' : 'WARP · $way')
         : 'Mozilla · ${(status.proxy?.transport ?? 'h2').toUpperCase()}';

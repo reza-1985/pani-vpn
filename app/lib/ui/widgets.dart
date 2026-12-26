@@ -379,12 +379,12 @@ HomePlace homeLocation(
       return HomePlace(
         code,
         countryName(l, code, exit?.countryName ?? code),
-        'Psiphon',
+        'AI Server',
       );
     }
     final label = status.psiphonRegion.isNotEmpty
-        ? 'Psiphon · ${status.psiphonRegion.toUpperCase()}'
-        : 'Psiphon';
+        ? 'AI Server · ${status.psiphonRegion.toUpperCase()}'
+        : 'AI Server';
     return HomePlace(psiphonPlace, label, l.homeLocation);
   }
   // Through WARP alone (explicit or automatic with no accounts), no

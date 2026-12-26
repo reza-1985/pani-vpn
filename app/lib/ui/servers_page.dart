@@ -391,13 +391,18 @@ class _ServersPageState extends State<ServersPage> {
         : _country.toLowerCase();
     final fa = Localizations.localeOf(context).languageCode == 'fa';
     final psiExit = _core.status?.psiphonExitRegion ?? '';
+    final psiViaWarp = _core.status?.psiphonViaWarp ?? false;
     final psiSubtitle = psiExit.isNotEmpty && _psiphonChosen
-        ? (fa
-              ? 'متصل از ${psiExit.toUpperCase()} · روی WARP'
-              : 'Connected via ${psiExit.toUpperCase()} · Over WARP')
+        ? (psiViaWarp
+              ? (fa
+                    ? 'متصل از ${psiExit.toUpperCase()} · روی WARP'
+                    : 'Connected via ${psiExit.toUpperCase()} · Over WARP')
+              : (fa
+                    ? 'متصل از ${psiExit.toUpperCase()} · مستقیم (روی WARP شبکه)'
+                    : 'Connected via ${psiExit.toUpperCase()} · Direct (router WARP)'))
         : (fa
               ? 'مناسب برای هوش متا و سایت‌های دارای محدودیت ریجن'
-              : 'Over WARP · Great for Meta AI / region-locked sites');
+              : 'Great for Meta AI / region-locked sites');
     final countries = _countries(l);
     final recommended = (_locations ?? const <Location>[])
         .where((loc) => isRecommendedPlace(loc.code))
@@ -448,10 +453,12 @@ class _ServersPageState extends State<ServersPage> {
               _ChoiceRow(
                 key: const ValueKey(psiphonPlace),
                 leading: const CountryFlag(code: psiphonPlace, width: 36),
-                title: 'Psiphon',
+                title: 'AI Server',
                 subtitle: psiSubtitle,
                 delay: PopupMenuButton<String>(
-                  tooltip: fa ? 'کشور خروجی سایفون' : 'Psiphon exit country',
+                  tooltip: fa
+                      ? 'کشور خروجی AI Server'
+                      : 'AI Server exit country',
                   initialValue: _psiphonRegion,
                   onSelected: _choosePsiphonRegion,
                   itemBuilder: (context) => [

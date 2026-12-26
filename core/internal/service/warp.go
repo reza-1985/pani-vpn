@@ -106,12 +106,10 @@ func (d *Daemon) chooseWarp(on bool) error {
 		return nil
 	}
 	logx.Info("WARP chosen for now=%t", on)
+	d.resetSwitchState(on)
 	if err := configureAPIRelay(d.config().Network); err != nil {
 		return err
 	}
-	d.mu.Lock()
-	d.connectFailure = ""
-	d.mu.Unlock()
 	d.RequestRestart()
 	return nil
 }

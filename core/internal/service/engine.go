@@ -147,7 +147,7 @@ func chosenCountry(p config.Proxy) bool {
 // configured country. It reads only local files.
 func (d *Daemon) expectedSelection(cfg config.Config) (proxy.Candidate, string) {
 	if psiphonOnly() {
-		return proxy.Candidate{Addr: "psiphon", CountryCode: currentPsiphonRegion(), CountryName: "Psiphon"}, "psiphon_only"
+		return proxy.Candidate{Addr: "psiphon", CountryCode: currentPsiphonRegion(), CountryName: "AI Server"}, "psiphon_only"
 	}
 	if d.autoWarpOnly(cfg.Network) {
 		return proxy.Candidate{Addr: "warp", CountryName: "WARP"}, "warp_only"

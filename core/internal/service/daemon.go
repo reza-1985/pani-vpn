@@ -322,6 +322,9 @@ func NewDaemon(paths DataPaths, forceVerbose bool) (*Daemon, error) {
 	// The gateway WARP works with is kept for the operator (warp.go).
 	warp.SetOnReady(d.warpReady)
 	warp.SetSNIFetch(fetchWarpSNI)
+	if defaultWarpOnStart.Load() && warp.Available() && !psiphonChosen.Load() {
+		warpChosen.Store(true)
+	}
 	return d, nil
 }
 
@@ -586,7 +589,7 @@ func (d *Daemon) setOn(on bool) {
 func (d *Daemon) wentOff() {
 	d.stopPsiphonOnOff()
 	d.idleWarp()
-	if warpChosen.Swap(false) {
+	if !defaultWarpOnStart.Load() && warpChosen.Swap(false) {
 		logx.Info("WARP chosen for now=false (turned off)")
 		if err := configureAPIRelay(d.config().Network); err != nil {
 			logx.Warn("network settings: %v", err)

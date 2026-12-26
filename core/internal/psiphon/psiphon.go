@@ -128,6 +128,7 @@ type Info struct {
 	Active     bool   `json:"active"`
 	Ready      bool   `json:"ready"`
 	Starting   bool   `json:"starting,omitempty"`
+	ViaWarp    bool   `json:"via_warp,omitempty"`
 	Region     string `json:"region"`
 	ExitRegion string `json:"exit_region,omitempty"`
 	LastError  string `json:"last_error,omitempty"`
@@ -344,13 +345,13 @@ func (e *Engine) Stop() {
 	}
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(800 * time.Millisecond):
 		if cancel != nil {
 			cancel()
 		}
 		select {
 		case <-done:
-		case <-time.After(2 * time.Second):
+		case <-time.After(1 * time.Second):
 		}
 	}
 }
