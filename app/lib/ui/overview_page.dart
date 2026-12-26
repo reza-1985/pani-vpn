@@ -897,11 +897,16 @@ class _DesktopHome extends StatelessWidget {
             ),
         ]
         else if (warpBusy)
-          // WARP coming up, or looking for a new tunnel: a wait, said
-          // before any test fails.
+          // WARP or AI Server coming up: show the matching engine name.
           _ProblemBox(
-            text: l.failWarp,
-            color: warpOrange,
+            text: status.psiphonStarting && !status.warpStarting
+                ? (Localizations.localeOf(context).languageCode == 'fa'
+                      ? 'AI Server در حال اتصال است. لطفاً صبر کنید.'
+                      : 'AI Server is connecting. Please wait.')
+                : l.failWarp,
+            color: status.psiphonStarting && !status.warpStarting
+                ? const Color(0xFF9B7BFF)
+                : warpOrange,
             icon: Icons.hourglass_top_rounded,
             tooltip: '',
             onTap: onOpenWarp,
@@ -1923,12 +1928,17 @@ class _PhoneHome extends StatelessWidget {
                   ),
               ]
               else if (warpBusy)
-                // WARP coming up, or looking for a new tunnel: a wait, said
-                // before any test fails.
+                // WARP or AI Server coming up: show the matching engine name.
                 problem(
                   _ProblemBox(
-                    text: l.failWarp,
-                    color: warpOrange,
+                    text: status.psiphonStarting && !status.warpStarting
+                        ? (Localizations.localeOf(context).languageCode == 'fa'
+                              ? 'AI Server در حال اتصال است. لطفاً صبر کنید.'
+                              : 'AI Server is connecting. Please wait.')
+                        : l.failWarp,
+                    color: status.psiphonStarting && !status.warpStarting
+                        ? const Color(0xFF9B7BFF)
+                        : warpOrange,
                     icon: Icons.hourglass_top_rounded,
                     tooltip: '',
                     onTap: onOpenWarp,
