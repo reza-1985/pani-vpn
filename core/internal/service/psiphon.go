@@ -30,7 +30,7 @@ const PsiphonLocation = "psiphon"
 const (
 	psiphonReadyWait       = 120 * time.Second
 	psiphonDirectReadyWait = 45 * time.Second
-	upstreamWarpProbeWait  = 3500 * time.Millisecond
+	upstreamWarpProbeWait  = 2 * time.Second
 )
 
 var (
