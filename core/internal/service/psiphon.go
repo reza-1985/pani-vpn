@@ -265,6 +265,9 @@ func (d *Daemon) connectPsiphonOverWarp(ctx context.Context, n config.Network, r
 		if err != nil {
 			return "", fmt.Errorf("WARP (for AI Server) did not connect: %w", err)
 		}
+		if liveAddr := warp.Default.Address(); liveAddr != "" {
+			addr = liveAddr
+		}
 		warpActive.Store(true)
 		upstreamAddr = addr
 	}
@@ -362,38 +365,15 @@ func (d *Daemon) restartPsiphon(change uint64) {
 	if d.networkChanges.Load() != change || !psiphonOnly() {
 		return
 	}
-	logx.Info("AI Server: restarting on the new network")
-	psiphon.Default.Stop()
+	logx.Info("AI Server: restarting cleanly on the new network")
 	psiphonActive.Store(false)
-	n := d.config().Network
-	region := currentPsiphonRegion()
-
-	ctx, cancel := context.WithTimeout(context.Background(), warpReadyWait+psiphonReadyWait)
-	defer cancel()
-
-	if probeUpstreamWarp(ctx) {
-		logx.Info("AI Server: new network is already on WARP; reconnecting directly")
-		warpActive.Store(false)
-		warp.Default.Stop()
-		if err := d.connectPsiphonDirect(ctx, region, psiphonDirectReadyWait); err == nil {
-			psiphonViaWarp.Store(false)
-			psiphonActive.Store(true)
-			if err := configureAPIRelay(n); err != nil {
-				logx.Warn("AI Server: routing through it failed err=%s", logx.Err(err))
-			}
-			return
-		} else {
-			logx.Warn("AI Server: direct reconnect failed; trying local WARP err=%s", logx.Err(err))
-		}
+	psiphonStarting.Store(false)
+	psiphonViaWarp.Store(false)
+	psiphon.Default.Stop()
+	warp.Default.Stop()
+	d.resetSwitchState(false)
+	if err := configureAPIRelay(d.config().Network); err != nil {
+		logx.Warn("AI Server: resetting relay failed err=%s", logx.Err(err))
 	}
-
-	if _, err := d.connectPsiphonOverWarp(ctx, n, region); err != nil {
-		logx.Warn("AI Server: reconnect failed err=%s", logx.Err(err))
-		return
-	}
-	psiphonViaWarp.Store(warp.Available())
-	psiphonActive.Store(true)
-	if err := configureAPIRelay(n); err != nil {
-		logx.Warn("AI Server: routing through it failed err=%s", logx.Err(err))
-	}
+	d.RequestRestart()
 }

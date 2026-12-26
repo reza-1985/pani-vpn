@@ -22,6 +22,7 @@ import (
 	"github.com/armanlife/arman-vpn-client/core/internal/serverlist"
 	"github.com/armanlife/arman-vpn-client/core/internal/update"
 	"github.com/armanlife/arman-vpn-client/core/internal/version"
+	"github.com/armanlife/arman-vpn-client/core/internal/warp"
 )
 
 type proxyView struct {
@@ -768,13 +769,28 @@ var (
 // runConnectionTest tests engine and records the result and, from it, the
 // public IP.
 func (d *Daemon) runConnectionTest(engine *proxyEngine, controller *proxy.Controller, why string) proxy.ConnectionTestResult {
-	result := proxy.RunConnectionTest(controller, proxy.ConnectionTestURL, exitCheckTimeout, proxy.ConnectionTestTimeout)
+	exitTimeout := exitCheckTimeout
+	var cachedExit *proxy.ExitProbeResult
+	if why == "requested" {
+		d.mu.Lock()
+		if d.engine == engine && d.exit != nil && d.exit.IP() != "" {
+			cp := *d.exit
+			cachedExit = &cp
+			exitTimeout = 0
+		}
+		d.mu.Unlock()
+	}
+	result := proxy.RunConnectionTest(controller, proxy.ConnectionTestURL, exitTimeout, proxy.ConnectionTestTimeout)
+	if cachedExit != nil && result.OK && result.ExitIPv4 == "" && result.ExitIPv6 == "" {
+		result.ExitIPv4, result.ExitIPv6 = cachedExit.IPv4, cachedExit.IPv6
+		result.ExitCountry, result.ExitCity, result.ExitNetwork = cachedExit.CountryCode, cachedExit.City, cachedExit.Network
+	}
 	// The session under the test was replaced while it ran (a reconnect on
 	// a new network, a renewal): that says nothing about the connection, so
 	// the test runs again at once on the session in place now.
 	if !result.OK && proxy.SessionReplaced(result.Error) {
 		if again := engine.reserve(); again != nil {
-			result = proxy.RunConnectionTest(again, proxy.ConnectionTestURL, exitCheckTimeout, proxy.ConnectionTestTimeout)
+			result = proxy.RunConnectionTest(again, proxy.ConnectionTestURL, exitTimeout, proxy.ConnectionTestTimeout)
 			engine.releaseFunc()()
 		}
 	}
@@ -1050,31 +1066,66 @@ const WarpLocation = "warp"
 // now; a location of Mozilla's leaves WARP alone, the saved
 // network.warp_only too.
 func (d *Daemon) SetLocation(country string) error {
-	if ok, region := parsePsiphonLocation(country); ok {
+	trimmed := strings.TrimSpace(country)
+	if ok, region := parsePsiphonLocation(trimmed); ok {
 		return d.choosePsiphon(true, region)
 	}
-	if err := d.choosePsiphon(false, ""); err != nil {
-		return err
+	wantWarp := strings.EqualFold(trimmed, WarpLocation)
+	if wantWarp && !warp.Available() {
+		return errors.New("the WARP engine is not part of this build")
 	}
-	if strings.EqualFold(strings.TrimSpace(country), WarpLocation) {
-		return d.chooseWarp(true)
+
+	// Atomically leave AI Server when switching to WARP or a Mozilla country
+	// so we never issue two back-to-back RequestRestart calls that race.
+	wasPsiphon := psiphonChosen.Swap(false)
+	wasPsiphonViaWarp := psiphonViaWarp.Swap(false)
+	if wasPsiphon || psiphonActive.Load() || psiphonStarting.Load() {
+		psiphonActive.Store(false)
+		psiphonStarting.Store(false)
+		psiphon.Default.Stop()
+		logx.Info("AI Server chosen for now=false")
 	}
-	if err := d.chooseWarp(false); err != nil {
-		return err
+
+	if wantWarp {
+		wasWarp := warpChosen.Swap(true)
+		if !wasWarp {
+			logx.Info("WARP chosen for now=true")
+		}
+		if wasPsiphon || !wasWarp {
+			// Only keep the local WARP tunnel warm if AI Server was chained
+			// over a live, ready local WARP tunnel; otherwise start clean.
+			keepWarp := wasPsiphon && wasPsiphonViaWarp && warp.Default.Ready()
+			d.resetSwitchState(keepWarp)
+			if err := configureAPIRelay(d.config().Network); err != nil {
+				return err
+			}
+			d.RequestRestart()
+		}
+		return nil
+	}
+
+	wasWarp := warpChosen.Swap(false)
+	if wasWarp {
+		logx.Info("WARP chosen for now=false")
 	}
 	prev := d.config()
 	cfg := prev
 	cfg.Network.WarpOnly = false
-	cfg.Proxy.Country = strings.TrimSpace(country)
+	cfg.Proxy.Country = trimmed
 	if strings.EqualFold(cfg.Proxy.Country, serverlist.RecommendedCountryCode) {
 		cfg.Proxy.Country = ""
 	}
 	cfg.Proxy.Server = ""
+	if wasPsiphon || wasWarp {
+		d.resetSwitchState(false)
+	}
 	if _, err := d.updateSettings(cfg, nil); err != nil {
 		return err
 	}
-	if cfg.Proxy != prev.Proxy {
+	if cfg.Proxy != prev.Proxy && !wasPsiphon && !wasWarp {
 		d.resetSwitchState(false)
+	} else if wasPsiphon || wasWarp {
+		d.RequestRestart()
 	}
 	return nil
 }

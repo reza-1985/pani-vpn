@@ -585,16 +585,20 @@ func (d *Daemon) setOn(on bool) {
 	}
 }
 
-// wentOff ends what lasts only while the proxy is on: the WARP engine is
-// left to idle, and WARP chosen for now ends.
+// wentOff ends what lasts only while the proxy is on so the next connect
+// starts fresh, just like closing and reopening the app (while keeping the
+// user's selected server on Android when defaultWarpOnStart is true).
 func (d *Daemon) wentOff() {
+	d.warpIdle.Add(1)
 	d.stopPsiphonOnOff()
-	d.idleWarp()
+	warp.Default.Stop()
+	d.resetSwitchState(false)
+	proxy.ForgetEdgeFailures()
 	if !defaultWarpOnStart.Load() && warpChosen.Swap(false) {
 		logx.Info("WARP chosen for now=false (turned off)")
-		if err := configureAPIRelay(d.config().Network); err != nil {
-			logx.Warn("network settings: %v", err)
-		}
+	}
+	if err := configureAPIRelay(d.config().Network); err != nil {
+		logx.Warn("network settings: %v", err)
 	}
 }
 

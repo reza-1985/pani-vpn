@@ -1327,10 +1327,11 @@ class _SettingsPageState extends State<SettingsPage> {
               ('firefox', 'Firefox'),
             ],
           ),
-          if (visibleWays.length > 1 || way.isNotEmpty) ...[
+          if ((transport != 'h3' && visibleWays.length > 1) || way.isNotEmpty) ...[
             const SizedBox(height: 16),
             _Dropdown(
               label: l.warpWay,
+              helper: transport == 'h3' ? 'HTTP/2 only' : null,
               value: way,
               onChanged: enabled
                   ? (v) => _save({

@@ -25,13 +25,13 @@ const (
 
 	pingAttempts = 2
 
-	pingSessionTimeout = 12 * time.Second
+	pingSessionTimeout = 6 * time.Second
 
 	pingTotalLimit = 2 * time.Minute
 )
 
 // pingParallel is how many locations are measured at once.
-var pingParallel = 8
+var pingParallel = 12
 
 // LocationPing is the latency of one location: the time a CONNECT to
 // PingTarget takes through that location's proxy, on an already established

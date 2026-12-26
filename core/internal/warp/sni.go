@@ -325,6 +325,16 @@ func (e *Engine) chooseSNI(ctx context.Context, dir string, w evasion.Tunnel) ([
 		return withSNI(w.Env, ""), "", nil
 	}
 	network := e.networkKey()
+	// Fast path: when we already have a remembered way and SNI for this
+	// network, launch Aether immediately with zero blocking probe or
+	// manifest fetch. A failed attempt disables fastPath and probes anew.
+	if e.fastPath.Load() {
+		if rem := rememberedSNI(dir, network); rem != "" {
+			go listedSNI(context.Background(), dir)
+			logx.Info("WARP: using remembered server name %s (fast path)", rem)
+			return withSNI(w.Env, rem), rem, nil
+		}
+	}
 	names := sniOrder(rememberedSNI(dir, network), listedSNI(ctx, dir), own)
 	// H3 ways run over QUIC/UDP (not TCP/443), so skip the TCP H2 handshake
 	// probe and pass the ordered SNI list directly to Aether.

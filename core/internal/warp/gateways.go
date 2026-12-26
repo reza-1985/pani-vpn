@@ -32,8 +32,10 @@ const (
 func (e *Engine) checkGateways(ctx context.Context, dir string, w evasion.Tunnel, sni string) {
 	opts := e.options()
 	network := e.networkKey()
-	if network == "" || opts.Endpoint != "" || opts.Transport == "h3" || (opts.Transport != "h2" && slices.Contains(w.Args, "--h3")) {
-		// A gateway set by hand is used as it is; HTTP/3's handshakes are
+	if e.fastPath.Load() || network == "" || opts.Endpoint != "" || opts.Transport == "h3" || (opts.Transport != "h2" && slices.Contains(w.Args, "--h3")) {
+		// On fast-path, hand saved gateways directly to Aether via
+		// last-conn.toml without spending up to 3s probing first; a
+		// gateway set by hand is used as it is; HTTP/3's handshakes are
 		// not TLS over TCP.
 		return
 	}

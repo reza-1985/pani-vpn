@@ -116,6 +116,11 @@ type Engine struct {
 	opts atomic.Pointer[Options]
 	// network is the operator this run of the engine is on (StartWith).
 	network atomic.Pointer[string]
+	// fastPath is true only on the first attempt when the operator already
+	// has a remembered way; cleared once any attempt fails.
+	fastPath atomic.Bool
+	// hadMemory records whether StartWith began with a remembered way.
+	hadMemory atomic.Bool
 	// sni is the server name chosen for the run now (chooseSNI); "" for
 	// none.
 	sni atomic.Pointer[string]
@@ -498,6 +503,8 @@ func (e *Engine) StartWith(dir, network, first string) (string, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.dir, e.addr, e.cancel = dir, addr, cancel
 	e.network.Store(&network)
+	e.fastPath.Store(first != "")
+	e.hadMemory.Store(first != "")
 	e.done = make(chan struct{})
 	e.readyCh = make(chan struct{})
 	e.ready.Store(false)
@@ -516,6 +523,15 @@ func (e *Engine) StartWith(dir, network, first string) (string, error) {
 		logx.Info("WARP: starting the engine socks=%s", addr)
 	}
 	return addr, nil
+}
+
+// SetNetwork updates the operator key used to record winning SNIs once a
+// background operator lookup resolves after a fast-path start.
+func (e *Engine) SetNetwork(network string) {
+	if network == "" {
+		return
+	}
+	e.network.Store(&network)
 }
 
 // Stop ends the engine and waits for it to exit.
@@ -567,19 +583,46 @@ func (e *Engine) WaitReady(ctx context.Context) error {
 // up (a filter that lets the handshake through and then kills the
 // connection), the next way is tried at once; when none works, the round
 // starts again after a wait.
+// hedgeDelay is how long h3-stun runs alone on an unknown network before sni
+// (HTTP/2) starts in parallel; whichever connects first wins and is saved.
+var hedgeDelay = 3 * time.Second
+
 func (e *Engine) supervise(ctx context.Context, bin, dir, addr string, ways []evasion.Tunnel, way int, done, readyCh chan struct{}) {
 	defer close(done)
 	var once sync.Once
 	markReady := func() { once.Do(func() { close(readyCh) }) }
 	tried := 0 // ways tried in this round without a gateway
+	opts := e.options()
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		e.way.Store(int32(way))
 		started := time.Now()
 		lost := networkLost.Load()
-		end, err := e.run(ctx, bin, dir, addr, ways[way], markReady)
+		var (
+			end runEnd
+			err error
+		)
+		if attempt == 0 && !e.hadMemory.Load() && opts.Way == "" && opts.Transport == "" && len(ways) > 1 && ways[way].Name == "h3-stun" {
+			if sniIdx := wayIndex(ways, "sni"); sniIdx != way && ways[sniIdx].Name == "sni" {
+				var won bool
+				end, err, won = e.runHedge(ctx, bin, dir, addr, ways, way, sniIdx, markReady)
+				if won {
+					// Already waited for the winning process to exit.
+					if ctx.Err() != nil {
+						return
+					}
+				}
+			} else {
+				end, err = e.run(ctx, bin, dir, addr, ways[way], markReady)
+			}
+		} else {
+			end, err = e.run(ctx, bin, dir, addr, ways[way], markReady)
+		}
 		e.ready.Store(false)
 		if ctx.Err() != nil {
 			return
+		}
+		if end.noGateway || end.cutShort {
+			e.fastPath.Store(false)
 		}
 		if end.ready && !end.cutShort {
 			tried = 0
@@ -673,9 +716,142 @@ const (
 	cutShortTunnels = 3
 )
 
+type hedgeOutcome struct {
+	way int
+	end runEnd
+	err error
+}
+
+// runHedge starts ways[primary] (h3-stun) immediately on addr; if it has not
+// become ready within hedgeDelay, it starts ways[secondary] (sni / HTTP/2) in
+// parallel on a second loopback port. Whichever tunnel connects first wins,
+// updates e.addr/e.way/e.sni, invokes markReady, and cancels the other.
+func (e *Engine) runHedge(ctx context.Context, bin, dir, addr string, ways []evasion.Tunnel, primary, secondary int, markReady func()) (runEnd, error, bool) {
+	ctxA, cancelA := context.WithCancel(ctx)
+	ctxB, cancelB := context.WithCancel(ctx)
+	defer cancelA()
+	defer cancelB()
+
+	var (
+		winMu  sync.Mutex
+		winner = -1
+	)
+	claim := func(id, wIdx int, wAddr, sni string, cancelOther context.CancelFunc) bool {
+		winMu.Lock()
+		if winner != -1 && winner != id {
+			winMu.Unlock()
+			return false
+		}
+		firstWin := winner == -1
+		winner = id
+		winMu.Unlock()
+		if firstWin {
+			e.mu.Lock()
+			e.addr = wAddr
+			e.mu.Unlock()
+			e.way.Store(int32(wIdx))
+			e.sni.Store(&sni)
+			logx.Info("WARP: hedge winner way=%s socks=%s", ways[wIdx].Name, wAddr)
+			cancelOther()
+			e.ready.Store(true)
+			rememberSNI(dir, e.networkKey(), sni)
+			markReady()
+		}
+		return true
+	}
+	isWinner := func(id int) bool {
+		winMu.Lock()
+		defer winMu.Unlock()
+		return winner == -1 || winner == id
+	}
+
+	chA := make(chan hedgeOutcome, 1)
+	go func() {
+		end, err := e.runAttempt(ctxA, bin, dir, addr, ways[primary], func(sni string) bool {
+			return claim(0, primary, addr, sni, cancelB)
+		}, func() bool { return isWinner(0) })
+		chA <- hedgeOutcome{way: primary, end: end, err: err}
+	}()
+
+	timer := time.NewTimer(hedgeDelay)
+	defer timer.Stop()
+
+	var (
+		startedB bool
+		chB      = make(chan hedgeOutcome, 1)
+		resA     hedgeOutcome
+		gotA     bool
+	)
+	select {
+	case resA = <-chA:
+		gotA = true
+		if resA.end.ready && !resA.end.cutShort {
+			return resA.end, resA.err, true
+		}
+		if ctx.Err() != nil {
+			return resA.end, resA.err, false
+		}
+	case <-timer.C:
+		winMu.Lock()
+		won := winner == 0
+		winMu.Unlock()
+		if won {
+			resA = <-chA
+			return resA.end, resA.err, true
+		}
+	case <-ctx.Done():
+		resA = <-chA
+		return resA.end, resA.err, false
+	}
+
+	addrB, errB := pickPort()
+	if errB != nil {
+		if !gotA {
+			resA = <-chA
+		}
+		return resA.end, resA.err, resA.end.ready
+	}
+	startedB = true
+	logx.Info("WARP: way=%s still connecting after %s; racing way=%s in parallel", ways[primary].Name, hedgeDelay, ways[secondary].Name)
+	go func() {
+		end, err := e.runAttempt(ctxB, bin, dir, addrB, ways[secondary], func(sni string) bool {
+			return claim(1, secondary, addrB, sni, cancelA)
+		}, func() bool { return isWinner(1) })
+		chB <- hedgeOutcome{way: secondary, end: end, err: err}
+	}()
+
+	var resB hedgeOutcome
+	if !gotA {
+		resA = <-chA
+	}
+	if startedB {
+		resB = <-chB
+	}
+	winMu.Lock()
+	w := winner
+	winMu.Unlock()
+	if w == 1 {
+		return resB.end, resB.err, true
+	}
+	if w == 0 {
+		return resA.end, resA.err, true
+	}
+	return runEnd{noGateway: true}, nil, false
+}
+
 // run runs the engine once, the way w, and returns when it exits, or once
 // a scan found no gateway that answers (which ends it).
 func (e *Engine) run(ctx context.Context, bin, dir, addr string, w evasion.Tunnel, markReady func()) (runEnd, error) {
+	return e.runAttempt(ctx, bin, dir, addr, w, func(sni string) bool {
+		e.sni.Store(&sni)
+		e.ready.Store(true)
+		rememberSNI(dir, e.networkKey(), sni)
+		markReady()
+		return true
+	}, func() bool { return true })
+}
+
+func (e *Engine) runAttempt(ctx context.Context, bin, dir, addr string, w evasion.Tunnel, onUp func(sni string) bool, isActive func() bool) (runEnd, error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// HTTP/2 over TCP unless set by hand: networks that block Mozilla's
@@ -685,7 +861,9 @@ func (e *Engine) run(ctx context.Context, bin, dir, addr string, w evasion.Tunne
 	opts := e.options()
 	args := opts.buildArgs(addr, w)
 	wayEnv, sni, err := e.chooseSNI(runCtx, dir, w)
-	e.sni.Store(&sni)
+	if isActive() {
+		e.sni.Store(&sni)
+	}
 	if err != nil {
 		// Every name is blocked: the way would find nothing.
 		return runEnd{noGateway: true}, nil
@@ -713,11 +891,13 @@ func (e *Engine) run(ctx context.Context, bin, dir, addr string, w evasion.Tunne
 	// apps with child processes ended this one.
 	logx.Info("WARP: engine process started pid=%d way=%s", cmd.Process.Pid, w.Name)
 	var end runEnd
-	e.follow(out, func() {
-		end.ready = true
-		rememberSNI(dir, e.networkKey(), sni)
-		markReady()
-	}, func() {
+	e.followWinner(out, func() bool {
+		if onUp(sni) {
+			end.ready = true
+			return true
+		}
+		return false
+	}, isActive, func() {
 		end.noGateway = true
 		cancel()
 	}, func() {
@@ -744,6 +924,13 @@ func engineEnv(bin string, extra ...string) []string {
 // follow reads the engine's log until it ends: the lines that say what
 // happened go to the core's log, the rest to the verbose one.
 func (e *Engine) follow(r io.Reader, markReady, noGateway, cutShort func()) {
+	e.followWinner(r, func() bool {
+		markReady()
+		return true
+	}, func() bool { return true }, noGateway, cutShort)
+}
+
+func (e *Engine) followWinner(r io.Reader, markReady, isActive func() bool, noGateway, cutShort func()) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	var upAt time.Time // when the tunnel came up; zero while it is down
@@ -761,21 +948,24 @@ func (e *Engine) follow(r io.Reader, markReady, noGateway, cutShort func()) {
 		switch {
 		case strings.Contains(line, "socks5 server listening"):
 			upAt = time.Now()
-			e.ready.Store(true)
-			markReady()
-			if w := e.Way(); e.way.Load() > 0 {
-				logx.Info("WARP: ready way=%s %s", w, msg)
-			} else {
-				logx.Info("WARP: ready %s", msg)
-			}
-			if f := onReady.Load(); f != nil && *f != nil {
-				go (*f)()
+			if markReady() {
+				e.ready.Store(true)
+				if w := e.Way(); e.way.Load() > 0 {
+					logx.Info("WARP: ready way=%s %s", w, msg)
+				} else {
+					logx.Info("WARP: ready %s", msg)
+				}
+				if f := onReady.Load(); f != nil && *f != nil {
+					go (*f)()
+				}
 			}
 		case strings.Contains(msg, noGatewayLine):
 			logx.Warn("WARP: %s", msg)
 			noGateway()
 		case strings.Contains(line, "tunnel ended"), strings.Contains(line, "reconnecting"):
-			e.ready.Store(false)
+			if isActive() {
+				e.ready.Store(false)
+			}
 			logx.Warn("WARP: %s", msg)
 			if strings.Contains(line, "tunnel ended") {
 				if upAt.IsZero() || time.Since(upAt) < shortTunnel {

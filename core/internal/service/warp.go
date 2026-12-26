@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -346,11 +348,74 @@ const operatorLookup = 4 * time.Second
 type netOperator struct{ key, name, country string }
 
 // operatorCache keeps the operator found for the local network
-// (netstate.RouteIdentity), so it is asked once per network.
+// (netstate.RouteIdentity), so it is asked once per network. lastKey remembers
+// the last resolved operator across restarts and disrupted lookups.
 type operatorCache struct {
-	mu    sync.Mutex
-	local string
-	op    netOperator
+	mu      sync.Mutex
+	local   string
+	op      netOperator
+	lastKey string
+	loaded  bool
+}
+
+const lastNetworkFile = "last-network"
+
+func saveLastOperator(key string) {
+	if key == "" || warpDir == "" {
+		return
+	}
+	_ = os.MkdirAll(warpDir, 0o700)
+	_ = os.WriteFile(filepath.Join(warpDir, lastNetworkFile), []byte(key), 0o600)
+}
+
+func loadLastOperator() string {
+	if warpDir == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(warpDir, lastNetworkFile))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// fastOperatorKey returns the cached operator key immediately (0ms) without
+// blocking on HTTP. If the current route has not been resolved yet, it falls
+// back to the last known operator key and kicks off a background refresh.
+func (d *Daemon) fastOperatorKey() string {
+	local := netstate.RouteIdentity()
+	d.operatorCache.mu.Lock()
+	if !d.operatorCache.loaded {
+		d.operatorCache.loaded = true
+		d.operatorCache.lastKey = loadLastOperator()
+	}
+	if d.operatorCache.local == local && d.operatorCache.op.key != "" {
+		key := d.operatorCache.op.key
+		d.operatorCache.mu.Unlock()
+		return key
+	}
+	fallback := d.operatorCache.lastKey
+	d.operatorCache.mu.Unlock()
+	if fallback == "" {
+		fallback = local
+	}
+	go d.refreshOperator()
+	return fallback
+}
+
+// refreshOperator resolves the real operator in the background and updates
+// warpKey/warp.Default so the winning way/gateway/SNI are saved under the
+// actual operator once the tunnel comes up.
+func (d *Daemon) refreshOperator() {
+	ctx, cancel := context.WithTimeout(context.Background(), operatorLookup)
+	defer cancel()
+	op := d.operator(ctx)
+	if op.key == "" {
+		return
+	}
+	k := op.key
+	d.warpKey.Store(&k)
+	warp.Default.SetNetwork(k)
 }
 
 // operator is the network's operator as the profile names it, asked once
@@ -378,7 +443,9 @@ func (d *Daemon) operator(ctx context.Context) netOperator {
 	netstate.SetLabel(key)
 	d.operatorCache.mu.Lock()
 	d.operatorCache.local, d.operatorCache.op = local, op
+	d.operatorCache.lastKey, d.operatorCache.loaded = key, true
 	d.operatorCache.mu.Unlock()
+	saveLastOperator(key)
 	return op
 }
 
@@ -758,7 +825,7 @@ func (d *Daemon) startWarp(ctx context.Context) (string, error) {
 	// A preparation ahead of time gives way: the engine registers by
 	// itself when it has to.
 	d.stopWarpProvision()
-	key := d.operator(ctx).key
+	key := d.fastOperatorKey()
 	d.warpKey.Store(&key)
 	way := evasion.NetworkMemory().Start(warpDir, key)
 	return warp.Default.StartWith(warpDir, key, way)
@@ -837,25 +904,20 @@ func (d *Daemon) connectWarpOnly(ctx context.Context, e *proxyEngine) (*proxy.Co
 	return controller, nil
 }
 
-// restartWarp starts WARP again on a new network, for WARP alone: its
-// tunnel belonged to the network that is gone. A later change does it
-// instead (the network is still settling).
+// restartWarp cleanly resets and restarts WARP on a new network, for WARP
+// alone or warp_always: its old tunnel and sockets belonged to the network
+// that is gone. A later change supersedes it.
 func (d *Daemon) restartWarp(change uint64) {
 	d.warpRestart.Lock()
 	defer d.warpRestart.Unlock()
 	if d.networkChanges.Load() != change {
 		return
 	}
-	logx.Info("WARP: starting again on the new network")
+	logx.Info("WARP: restarting cleanly on the new network")
 	warp.Default.Stop()
-	ctx, cancel := context.WithTimeout(context.Background(), warpReadyWait)
-	defer cancel()
-	if _, err := d.startWarp(ctx); err != nil {
-		logx.Warn("WARP: starting again on the new network failed err=%s", logx.Err(err))
-		return
+	d.resetSwitchState(false)
+	if err := configureAPIRelay(d.config().Network); err != nil {
+		logx.Warn("WARP: resetting relay failed err=%s", logx.Err(err))
 	}
-	n := d.config().Network
-	if err := configureAPIRelay(n); err != nil {
-		logx.Warn("WARP: routing through it failed err=%s", logx.Err(err))
-	}
+	d.RequestRestart()
 }

@@ -275,7 +275,7 @@ func TestTunnels(t *testing.T) {
 		t.Fatalf("%+v", ways)
 	}
 	if ways[1].Name != "sni" || len(ways[1].Args) != 0 || len(ways[1].Env) != 1 ||
-		ways[1].Env[0] != "AETHER_MASQUE_SNI="+sniNames || !strings.HasPrefix(sniNames, "www.chess.com,") {
+		ways[1].Env[0] != "AETHER_MASQUE_SNI="+sniNames || !strings.HasPrefix(sniNames, "openai.com,chatgpt.com,") {
 		t.Fatalf("%+v", ways[1])
 	}
 	if ways[2].Name != "plain" || len(ways[2].Args) != 0 || len(ways[2].Env) != 0 || ways[3].Name != "fragment" {
