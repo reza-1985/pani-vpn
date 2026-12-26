@@ -360,6 +360,11 @@ func (d *Daemon) connectPsiphonOnly(ctx context.Context, e *proxyEngine) (*proxy
 }
 
 func (d *Daemon) restartPsiphon(change uint64) {
+	select {
+	case <-d.stop:
+		return
+	case <-time.After(networkRestartDebounce):
+	}
 	d.warpRestart.Lock()
 	defer d.warpRestart.Unlock()
 	if d.networkChanges.Load() != change || !psiphonOnly() {

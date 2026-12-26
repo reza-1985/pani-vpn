@@ -583,9 +583,13 @@ func (e *Engine) WaitReady(ctx context.Context) error {
 // up (a filter that lets the handshake through and then kills the
 // connection), the next way is tried at once; when none works, the round
 // starts again after a wait.
-// hedgeDelay is how long h3-stun runs alone on an unknown network before sni
-// (HTTP/2) starts in parallel; whichever connects first wins and is saved.
-var hedgeDelay = 3 * time.Second
+// hedgeDelay is how long the primary way runs alone on an unknown network
+// before racing the opposite transport in parallel; hedgeKnownDelay gives a
+// remembered (possibly disrupted) way more room before spawning a backup.
+var (
+	hedgeDelay      = 3 * time.Second
+	hedgeKnownDelay = 6 * time.Second
+)
 
 func (e *Engine) supervise(ctx context.Context, bin, dir, addr string, ways []evasion.Tunnel, way int, done, readyCh chan struct{}) {
 	defer close(done)
@@ -601,15 +605,25 @@ func (e *Engine) supervise(ctx context.Context, bin, dir, addr string, ways []ev
 			end runEnd
 			err error
 		)
-		if attempt == 0 && !e.hadMemory.Load() && opts.Way == "" && opts.Transport == "" && len(ways) > 1 && ways[way].Name == "h3-stun" {
-			if sniIdx := wayIndex(ways, "sni"); sniIdx != way && ways[sniIdx].Name == "sni" {
+		otherName := ""
+		if attempt == 0 && opts.Way == "" && opts.Transport == "" && len(ways) > 1 {
+			switch ways[way].Name {
+			case "h3-stun":
+				otherName = "sni"
+			case "sni":
+				otherName = "h3-stun"
+			}
+		}
+		if otherName != "" {
+			if otherIdx := wayIndex(ways, otherName); otherIdx != way && ways[otherIdx].Name == otherName {
+				delay := hedgeDelay
+				if e.hadMemory.Load() {
+					delay = hedgeKnownDelay
+				}
 				var won bool
-				end, err, won = e.runHedge(ctx, bin, dir, addr, ways, way, sniIdx, markReady)
-				if won {
-					// Already waited for the winning process to exit.
-					if ctx.Err() != nil {
-						return
-					}
+				end, err, won = e.runHedge(ctx, bin, dir, addr, ways, way, otherIdx, delay, markReady)
+				if won && ctx.Err() != nil {
+					return
 				}
 			} else {
 				end, err = e.run(ctx, bin, dir, addr, ways[way], markReady)
@@ -726,7 +740,7 @@ type hedgeOutcome struct {
 // become ready within hedgeDelay, it starts ways[secondary] (sni / HTTP/2) in
 // parallel on a second loopback port. Whichever tunnel connects first wins,
 // updates e.addr/e.way/e.sni, invokes markReady, and cancels the other.
-func (e *Engine) runHedge(ctx context.Context, bin, dir, addr string, ways []evasion.Tunnel, primary, secondary int, markReady func()) (runEnd, error, bool) {
+func (e *Engine) runHedge(ctx context.Context, bin, dir, addr string, ways []evasion.Tunnel, primary, secondary int, delay time.Duration, markReady func()) (runEnd, error, bool) {
 	ctxA, cancelA := context.WithCancel(ctx)
 	ctxB, cancelB := context.WithCancel(ctx)
 	defer cancelA()
@@ -773,7 +787,7 @@ func (e *Engine) runHedge(ctx context.Context, bin, dir, addr string, ways []eva
 		chA <- hedgeOutcome{way: primary, end: end, err: err}
 	}()
 
-	timer := time.NewTimer(hedgeDelay)
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 
 	var (
@@ -811,8 +825,10 @@ func (e *Engine) runHedge(ctx context.Context, bin, dir, addr string, ways []eva
 		}
 		return resA.end, resA.err, resA.end.ready
 	}
+	// Secondary fallback probes full SNI list and gateways cleanly.
+	e.fastPath.Store(false)
 	startedB = true
-	logx.Info("WARP: way=%s still connecting after %s; racing way=%s in parallel", ways[primary].Name, hedgeDelay, ways[secondary].Name)
+	logx.Info("WARP: way=%s still connecting after %s; racing way=%s in parallel", ways[primary].Name, delay, ways[secondary].Name)
 	go func() {
 		end, err := e.runAttempt(ctxB, bin, dir, addrB, ways[secondary], func(sni string) bool {
 			return claim(1, secondary, addrB, sni, cancelA)

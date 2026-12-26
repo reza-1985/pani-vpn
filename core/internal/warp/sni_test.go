@@ -158,3 +158,32 @@ func TestSNINames(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestChooseSNIH3FastPathKeepsFullList(t *testing.T) {
+	dir := t.TempDir()
+	op := "AS197207"
+	writeSNI(dir, sniSaved{
+		Names:    []string{"cached.example"},
+		Networks: map[string]sniWorked{op: {Name: "openai.com"}},
+	})
+	var e Engine
+	e.SetNetwork(op)
+	e.fastPath.Store(true)
+	w := evasion.Tunnel{
+		Name: "h3-stun",
+		Args: []string{"--h3", "--opener", "stun"},
+		Env:  []string{"AETHER_MASQUE_SNI=openai.com,chatgpt.com,android.chat.openai.com"},
+	}
+	env, first, err := e.chooseSNI(t.Context(), dir, w)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if first != "openai.com" {
+		t.Fatalf("first=%q want openai.com", first)
+	}
+	wantEnv := "AETHER_MASQUE_SNI=openai.com,cached.example,chatgpt.com,android.chat.openai.com"
+	if !slices.Equal(env, []string{wantEnv}) {
+		t.Fatalf("env=%v want [%s]", env, wantEnv)
+	}
+}
+

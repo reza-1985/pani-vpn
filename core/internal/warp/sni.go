@@ -327,10 +327,19 @@ func (e *Engine) chooseSNI(ctx context.Context, dir string, w evasion.Tunnel) ([
 	network := e.networkKey()
 	// Fast path: when we already have a remembered way and SNI for this
 	// network, launch Aether immediately with zero blocking probe or
-	// manifest fetch. A failed attempt disables fastPath and probes anew.
+	// manifest fetch. On HTTP/3 keep the full ordered SNI list (with rem
+	// first) so Aether can fall back across names under disruption.
 	if e.fastPath.Load() {
 		if rem := rememberedSNI(dir, network); rem != "" {
 			go listedSNI(context.Background(), dir)
+			if slices.Contains(w.Args, "--h3") {
+				sniMu.Lock()
+				cached := readSNI(dir).Names
+				sniMu.Unlock()
+				names := sniOrder(rem, cached, own)
+				logx.Info("WARP: using remembered server name %s first of %d on H3 (fast path)", rem, len(names))
+				return withSNI(w.Env, strings.Join(names, ",")), rem, nil
+			}
 			logx.Info("WARP: using remembered server name %s (fast path)", rem)
 			return withSNI(w.Env, rem), rem, nil
 		}
