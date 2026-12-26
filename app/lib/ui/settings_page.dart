@@ -1163,7 +1163,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final status = _core.status;
     final activeWay = status?.warpWay ?? '';
     final activeTransport = activeWay == 'h3-stun' ? 'HTTP/3' : 'HTTP/2';
-    final autoTransportLabel = (status != null && (status.warpActive || status.warpOnly) && activeWay.isNotEmpty)
+    final autoTransportLabel = (status != null && status.warpReady && activeWay.isNotEmpty)
         ? 'Auto ($activeTransport)'
         : 'Auto (HTTP/3 + H2)';
     final ip = _str(['network', 'warp_ip']);

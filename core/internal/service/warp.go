@@ -416,6 +416,9 @@ func (d *Daemon) refreshOperator() {
 	k := op.key
 	d.warpKey.Store(&k)
 	warp.Default.SetNetwork(k)
+	if warp.Default.Ready() {
+		evasion.NetworkMemory().Ready(warpDir, k, warp.Default.Way())
+	}
 }
 
 // operator is the network's operator as the profile names it, asked once
@@ -451,10 +454,13 @@ func (d *Daemon) operator(ctx context.Context) netOperator {
 
 // forgetOperator drops the operator found: the network changed, and on
 // Android, where the local network's description is not readable, the
-// cache's key would not tell.
+// cache's key would not tell. Also clears the in-memory lastKey fallback
+// (without deleting last-network on disk) so switching Wi-Fi <-> mobile
+// does not reuse the previous network's transport or gateways.
 func (d *Daemon) forgetOperator() {
 	d.operatorCache.mu.Lock()
 	d.operatorCache.local, d.operatorCache.op = "", netOperator{}
+	d.operatorCache.lastKey, d.operatorCache.loaded = "", true
 	d.operatorCache.mu.Unlock()
 }
 
@@ -837,7 +843,7 @@ func (d *Daemon) startWarp(ctx context.Context) (string, error) {
 // (a lost tunnel, a new network) does not stay on screen. With Mozilla
 // through WARP, only a failed test is run again.
 func (d *Daemon) warpReady() {
-	if key := d.warpKey.Load(); key != nil && *key != "" {
+	if key := d.warpKey.Load(); key != nil && *key != "" && d.currentOperator().key == *key {
 		evasion.NetworkMemory().Ready(warpDir, *key, warp.Default.Way())
 	}
 	if !warpActive.Load() {
