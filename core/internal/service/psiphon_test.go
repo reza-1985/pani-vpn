@@ -45,3 +45,33 @@ func TestResetSwitchState(t *testing.T) {
 		t.Fatal("expected warpActive and warpStarting cleared when keepWarp=false")
 	}
 }
+
+func TestStopPsiphonOnOffPreservesSelection(t *testing.T) {
+	prevDefault := defaultWarpOnStart.Load()
+	prevChosen := psiphonChosen.Load()
+	t.Cleanup(func() {
+		defaultWarpOnStart.Store(prevDefault)
+		psiphonChosen.Store(prevChosen)
+	})
+	d := &Daemon{}
+
+	defaultWarpOnStart.Store(true)
+	psiphonChosen.Store(true)
+	psiphonActive.Store(true)
+	psiphonViaWarp.Store(true)
+	warpOnlySession.Store(true)
+
+	d.stopPsiphonOnOff()
+	if !psiphonChosen.Load() {
+		t.Fatal("expected psiphonChosen to stay true on Android disconnect")
+	}
+	if psiphonActive.Load() || psiphonViaWarp.Load() || warpOnlySession.Load() {
+		t.Fatal("expected runtime flags cleared on disconnect")
+	}
+
+	defaultWarpOnStart.Store(false)
+	d.stopPsiphonOnOff()
+	if psiphonChosen.Load() {
+		t.Fatal("expected psiphonChosen cleared when defaultWarpOnStart is false")
+	}
+}

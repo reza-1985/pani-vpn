@@ -150,6 +150,7 @@ class _ServersPageState extends State<ServersPage> {
         _retriedThroughWarp ||
         _pingedThroughWarp ||
         !_throughWarp ||
+        _psiphonChosen ||
         !_noneAnswered) {
       return;
     }
@@ -175,6 +176,7 @@ class _ServersPageState extends State<ServersPage> {
       final at = _pingedAt;
       if (!_noAccounts &&
           !_warpOnly &&
+          !_psiphonChosen &&
           (at == null || DateTime.now().difference(at) > _pingStale)) {
         unawaited(_test());
       } else {
@@ -250,7 +252,7 @@ class _ServersPageState extends State<ServersPage> {
     // WARP with the locations when the button is pressed; through WARP
     // alone no location is measured.
     if (fresh && _warpAvailable) unawaited(_testWarp());
-    if (_noAccounts || _warpOnly) return;
+    if (_noAccounts || _warpOnly || _psiphonChosen) return;
     final l = AppLocalizations.of(context);
     final codes = [
       for (final loc in _locations ?? const <Location>[]) loc.code,
@@ -390,16 +392,26 @@ class _ServersPageState extends State<ServersPage> {
         ? _warpChoice
         : _country.toLowerCase();
     final fa = Localizations.localeOf(context).languageCode == 'fa';
-    final psiExit = _core.status?.psiphonExitRegion ?? '';
-    final psiViaWarp = _core.status?.psiphonViaWarp ?? false;
-    final psiSubtitle = psiExit.isNotEmpty && _psiphonChosen
+    final psiStatus = _core.status;
+    final psiConnected =
+        _psiphonChosen &&
+        ((psiStatus?.psiphonActive ?? false) ||
+            (psiStatus?.psiphonReady ?? false));
+    final psiExitRaw = (psiStatus?.psiphonExitRegion ?? '').isNotEmpty
+        ? psiStatus!.psiphonExitRegion
+        : ((psiStatus?.exit?.countryCode ?? '').isNotEmpty
+              ? psiStatus!.exit!.countryCode
+              : _psiphonRegion);
+    final psiExit = psiExitRaw.isEmpty ? 'Auto' : psiExitRaw.toUpperCase();
+    final psiViaWarp = psiStatus?.psiphonViaWarp ?? false;
+    final psiSubtitle = psiConnected
         ? (psiViaWarp
               ? (fa
-                    ? 'متصل از ${psiExit.toUpperCase()} · روی WARP'
-                    : 'Connected via ${psiExit.toUpperCase()} · Over WARP')
+                    ? 'متصل از $psiExit · روی WARP'
+                    : 'Connected via $psiExit · Over WARP')
               : (fa
-                    ? 'متصل از ${psiExit.toUpperCase()} · مستقیم (روی WARP شبکه)'
-                    : 'Connected via ${psiExit.toUpperCase()} · Direct (router WARP)'))
+                    ? 'متصل از $psiExit · مستقیم (روی WARP شبکه)'
+                    : 'Connected via $psiExit · Direct (router WARP)'))
         : (fa
               ? 'مناسب برای هوش متا و سایت‌های دارای محدودیت ریجن'
               : 'Great for Meta AI / region-locked sites');
@@ -571,7 +583,7 @@ class _ServersPageState extends State<ServersPage> {
                 )
               : const SizedBox(width: double.infinity),
         ),
-        if (!_testing && _noneAnswered) ...[
+        if (!_testing && !_psiphonChosen && !_warpOnly && _noneAnswered) ...[
           Panel(
             padding: const EdgeInsets.all(14),
             child: Row(

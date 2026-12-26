@@ -216,12 +216,13 @@ func (d *Daemon) stopPsiphonOnOff() {
 	psiphonActive.Store(false)
 	psiphonStarting.Store(false)
 	psiphonViaWarp.Store(false)
+	warpOnlySession.Store(false)
 	psiphon.Default.Stop()
-	if psiphonChosen.Swap(false) {
+	if !defaultWarpOnStart.Load() && psiphonChosen.Swap(false) {
 		logx.Info("AI Server chosen for now=false (turned off)")
-		if err := configureAPIRelay(d.config().Network); err != nil {
-			logx.Warn("network settings: %v", err)
-		}
+	}
+	if err := configureAPIRelay(d.config().Network); err != nil {
+		logx.Warn("network settings: %v", err)
 	}
 }
 
