@@ -76,7 +76,7 @@ func settingsSummary(cfg config.Config) string {
 	}
 
 	return fmt.Sprintf("location=%s transport=%s ip=%s fragment=%s edge=%s relay=%s shared_relay=%s ech=%s"+
-		" warp=%s warp_sni=%s warp_ip=%s warp_endpoint=%s warp_way=%s warp_scan=%s warp_mtu=%s warp_fingerprint=%s warp_transport=%s warp_noize=%s"+
+		" warp=%s warp_sni=%s warp_ip=%s warp_endpoint=%s warp_way=%s warp_scan=%s warp_mtu=%s warp_fingerprint=%s warp_transport=%s warp_opener=%s warp_noize=%s"+
 		" upstream_proxy=%s dns=%s dns_fallback=%s routing=%s mode=%s mtu=%d quic=%s",
 		orDefault(cfg.Proxy.Country, "auto"),
 		orDefault(cfg.Proxy.Transport, "h2"),
@@ -96,7 +96,8 @@ func settingsSummary(cfg config.Config) string {
 		orDefault(n.WarpScan, "auto"),
 		orDefault(mtuText(n.WarpMTU), "auto"),
 		orDefault(n.WarpFingerprint, "auto"),
-		orDefault(n.WarpTransport, "h2"),
+		orDefault(n.WarpTransport, "auto"),
+		orDefault(n.WarpOpener, "auto"),
 		orDefault(n.WarpNoize, "auto"),
 		upstream,
 		dns,

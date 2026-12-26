@@ -400,10 +400,13 @@ type Network struct {
 	WarpScan        string `json:"warp_scan,omitempty"`
 	WarpMTU         int    `json:"warp_mtu,omitempty"`
 	WarpFingerprint string `json:"warp_fingerprint,omitempty"`
-	// WarpTransport is MASQUE's transport ("": HTTP/2; "h3": HTTP/3 over
-	// QUIC); WarpNoize the noise before a QUIC handshake (WarpNoizes;
-	// HTTP/3 only; empty: the engine's, firewall).
+	// WarpTransport is MASQUE's transport ("": automatic; "h2": HTTP/2 over
+	// TCP; "h3": HTTP/3 over QUIC); WarpOpener what goes ahead of an HTTP/3
+	// handshake (WarpOpeners; HTTP/3 only; empty: automatic); WarpNoize the
+	// noise before a QUIC handshake (WarpNoizes; HTTP/3 only; empty: the
+	// engine's, firewall).
 	WarpTransport         string `json:"warp_transport,omitempty"`
+	WarpOpener            string `json:"warp_opener,omitempty"`
 	WarpNoize             string `json:"warp_noize,omitempty"`
 	UpstreamProxyEnabled  bool   `json:"upstream_proxy_enabled"`
 	UpstreamProxyType     string `json:"upstream_proxy_type,omitempty"`
@@ -1179,7 +1182,11 @@ var WarpScans = []string{"turbo", "balanced", "thorough", "verified", "ironclad"
 
 // WarpFingerprints are the TLS fingerprints network.warp_fingerprint
 // takes besides the engine's own (warp.Fingerprints sets them).
-var WarpFingerprints = []string{"chrome", "firefox"}
+var WarpFingerprints = []string{"chrome", "chrome-120", "firefox"}
+
+// WarpOpeners are what the engine sends ahead of every HTTP/3 handshake
+// (aether's --opener); empty leaves it automatic.
+var WarpOpeners = []string{"stun", "quic-v2", "off"}
 
 // WarpNoizes are the engine's noise profiles network.warp_noize takes
 // (aether's --noize).
@@ -1209,8 +1216,11 @@ func validateWarp(n Network) error {
 	if n.WarpMTU != 0 && (n.WarpMTU < 576 || n.WarpMTU > 1500) {
 		return fmt.Errorf("network.warp_mtu: %d is not from 576 to 1500", n.WarpMTU)
 	}
-	if n.WarpTransport != "" && n.WarpTransport != "h3" {
-		return fmt.Errorf("network.warp_transport: %q is not h3 (or empty for HTTP/2)", n.WarpTransport)
+	if n.WarpTransport != "" && n.WarpTransport != "h2" && n.WarpTransport != "h3" {
+		return fmt.Errorf("network.warp_transport: %q is not h2 or h3 (or empty for automatic)", n.WarpTransport)
+	}
+	if n.WarpOpener != "" && !slices.Contains(WarpOpeners, n.WarpOpener) {
+		return fmt.Errorf("network.warp_opener: %q is not one of %s", n.WarpOpener, strings.Join(WarpOpeners, ", "))
 	}
 	if n.WarpNoize != "" && !slices.Contains(WarpNoizes, n.WarpNoize) {
 		return fmt.Errorf("network.warp_noize: %q is not one of %s", n.WarpNoize, strings.Join(WarpNoizes, ", "))

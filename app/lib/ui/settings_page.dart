@@ -1163,7 +1163,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final status = _core.status;
     final activeWay = status?.warpWay ?? '';
     final activeTransport = activeWay == 'h3-stun' ? 'HTTP/3' : 'HTTP/2';
-    final autoWayLabel = activeWay.isNotEmpty ? 'Auto ($activeWay)' : 'Auto (h3-stun)';
     final autoTransportLabel = (status != null && (status.warpActive || status.warpOnly) && activeWay.isNotEmpty)
         ? 'Auto ($activeTransport)'
         : 'Auto (HTTP/3 + H2)';
@@ -1173,7 +1172,11 @@ class _SettingsPageState extends State<SettingsPage> {
     final scan = _str(['network', 'warp_scan']);
     final fingerprint = _str(['network', 'warp_fingerprint']);
     final transport = _str(['network', 'warp_transport']);
+    final opener = _str(['network', 'warp_opener']);
     final noize = _str(['network', 'warp_noize']);
+    final autoWayLabel = activeWay.isNotEmpty
+        ? 'Auto ($activeWay)'
+        : (transport == 'h2' ? 'Auto (sni)' : 'Auto (h3-stun)');
     final mtu = switch (_get(['network', 'warp_mtu'])) {
       final num n when n > 0 => n.toInt(),
       _ => 0,
@@ -1182,6 +1185,15 @@ class _SettingsPageState extends State<SettingsPage> {
       ...?_core.status?.warpWays,
       if (way.isNotEmpty && !(_core.status?.warpWays.contains(way) ?? false))
         way,
+    ];
+    final visibleWays = [
+      for (final w in ways)
+        if ((w != 'plain' || way == 'plain') &&
+            (w == way ||
+                (transport != 'h2' || w != 'h3-stun') &&
+                    (transport != 'h3' ||
+                        (w != 'fragment' && w != 'fragment-fine'))))
+          w,
     ];
     final enabled = !_saving && available;
     return Panel(
@@ -1237,7 +1249,29 @@ class _SettingsPageState extends State<SettingsPage> {
                     ['network', 'warp_transport']: v,
                   })
                 : null,
-            options: [('', autoTransportLabel), ('h3', 'HTTP/3')],
+            options: [
+              ('', autoTransportLabel),
+              ('h3', 'HTTP/3'),
+              ('h2', 'HTTP/2'),
+            ],
+          ),
+          const SizedBox(height: 16),
+          // Sent ahead of every HTTP/3 handshake (QUIC opener).
+          _Dropdown(
+            label: 'Opener',
+            helper: transport == 'h3' ? null : l.warpNoizeH3Only,
+            value: opener,
+            onChanged: enabled && transport == 'h3'
+                ? (v) => _save({
+                    ['network', 'warp_opener']: v,
+                  })
+                : null,
+            options: const [
+              ('', 'Automatic'),
+              ('stun', 'STUN'),
+              ('quic-v2', 'QUIC v2'),
+              ('off', 'Off'),
+            ],
           ),
           const SizedBox(height: 16),
           // Noise before a QUIC handshake: HTTP/3's alone.
@@ -1251,9 +1285,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   })
                 : null,
             options: const [
-              ('', 'Firewall'),
+              ('', 'Automatic'),
               ('off', 'Off'),
               ('light', 'Light'),
+              ('firewall', 'Firewall'),
               ('balanced', 'Balanced'),
               ('gfw', 'GFW'),
               ('aggressive', 'Aggressive'),
@@ -1288,10 +1323,11 @@ class _SettingsPageState extends State<SettingsPage> {
             options: const [
               ('', 'Default (Chrome)'),
               ('chrome', 'Chrome'),
+              ('chrome-120', 'Chrome 120'),
               ('firefox', 'Firefox'),
             ],
           ),
-          if (ways.length > 1 || way.isNotEmpty) ...[
+          if (visibleWays.length > 1 || way.isNotEmpty) ...[
             const SizedBox(height: 16),
             _Dropdown(
               label: l.warpWay,
@@ -1306,8 +1342,7 @@ class _SettingsPageState extends State<SettingsPage> {
               // engine's own name) only while it is the one set.
               options: [
                 ('', autoWayLabel),
-                for (final w in ways)
-                  if (w != 'plain' || way == 'plain') (w, _warpWayName(w)),
+                for (final w in visibleWays) (w, _warpWayName(w)),
               ],
             ),
           ],
@@ -4097,6 +4132,7 @@ class _DnsResultRow extends StatelessWidget {
 /// A way's name (warp.Ways) as the Fragment field's choice, the same in
 /// every language; its own name for one this app does not know.
 String _warpWayName(String way) => switch (way) {
+  'h3-stun' => 'H3 + STUN',
   'sni' => 'Off',
   'plain' => 'Off (www.cloudflare.com)',
   'fragment' => 'On',

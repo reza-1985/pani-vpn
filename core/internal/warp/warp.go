@@ -146,8 +146,12 @@ type Options struct {
 	// Fingerprint is the TLS handshakes' fingerprint, by its name in
 	// Fingerprints; "" is the engine's own.
 	Fingerprint string
-	// Transport is MASQUE's: "" is HTTP/2 over TCP, "h3" HTTP/3 over QUIC.
+	// Transport is MASQUE's: "" is automatic, "h2" HTTP/2 over TCP, "h3"
+	// HTTP/3 over QUIC.
 	Transport string
+	// Opener is what goes ahead of every HTTP/3 handshake (aether's
+	// --opener: stun, quic-v2, off); HTTP/3 only, "" is automatic.
+	Opener string
 	// Noize is the engine's noise before a QUIC handshake (aether's
 	// --noize: off, light, firewall, balanced, gfw, aggressive); HTTP/3
 	// only, "" is the engine's (firewall).
@@ -165,13 +169,17 @@ func (o Options) transportArg() string {
 // Fingerprints are the TLS fingerprints the engine takes besides its own
 // (Chrome's basics: its cipher suites, groups and GREASE, the extensions
 // in a new order each time), as aether's settings. aether has no named
-// browsers, only these settings; the values are those of its own tests
-// (ClientHellos of October 2026).
+// browsers, only these settings; the values follow PattNG's AetherOption.kt
+// (with extension permutation disabled so the server name stays in the
+// first packet of a ClientHello with a post-quantum key share).
 //
-//   - "chrome": Chrome's whole: ML-KEM key exchange, ML-DSA among the
-//     signature algorithms, Brotli certificate compression, the new ALPS,
-//     trust anchor IDs, padded server answers, GREASE in the signature
-//     algorithms, and an ECH GREASE extension.
+//   - "chrome": Chrome's whole (Dec 2026): ML-KEM key exchange, ML-DSA
+//     among the signature algorithms, Brotli certificate compression, the
+//     new ALPS, trust anchor IDs, GREASE in the signature algorithms, an
+//     ECH GREASE extension, and one order of the extensions. No server
+//     padding (removed in Dec 2026 Chrome).
+//   - "chrome-120": Chrome 120 without post-quantum key exchange (smaller
+//     ClientHello that fits comfortably in one packet on disrupted lines).
 //   - "firefox": Firefox's suites in its order, its groups with three key
 //     shares, its signature algorithms, zlib, Brotli and zstd certificate
 //     compression, an ECH GREASE extension; no GREASE, no session ticket,
@@ -186,9 +194,18 @@ var Fingerprints = map[string][]string{
 		"AETHER_TLS_CERT_COMPRESSION=brotli",
 		"AETHER_TLS_ALPS=new",
 		"AETHER_TLS_TRUST_ANCHORS=44947.2.1:44947.2.6:44947.2.13:44947.2.14:44947.2.15:44947.2.18:44947.2.19:44947.2.20:52580.200109.1.7:52580.200109.1.8:52580.200109.1.9:52580.200109.1.10:52580.200109.1.11:52580.200109.1.12:52580.200109.1.13:52580.200109.1.18:52580.200109.1.19:11129.9.1:11129.9.4:11129.9.5:11129.9.6:11129.9.7:11129.9.8:11129.9.10:11129.9.11:11129.9.12:11129.9.13:11129.9.15",
-		"AETHER_TLS_SERVER_PADDING=6000",
 		"AETHER_ENABLE_GREASE_SIGALGS=1",
 		"AETHER_ENABLE_ECH_GREASE=1",
+		"AETHER_DISABLE_EXTENSION_PERMUTATION=1",
+	},
+	"chrome-120": {
+		"AETHER_TLS_CIPHERS=ALL:!aPSK:!ECDSA+SHA1:!3DES",
+		"AETHER_TLS_GROUPS=X25519:P-256:P-384",
+		"AETHER_TLS_SIGALGS=ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
+		"AETHER_TLS_CERT_COMPRESSION=brotli",
+		"AETHER_TLS_ALPS=old",
+		"AETHER_ENABLE_ECH_GREASE=1",
+		"AETHER_DISABLE_EXTENSION_PERMUTATION=1",
 	},
 	"firefox": {
 		"AETHER_TLS13_CIPHERS=TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384",
@@ -221,14 +238,36 @@ func (e *Engine) options() Options {
 }
 
 // apply narrows ways to what o asks: the one way named (when this build
-// has it), and with a server name of its own, no "plain" beside "sni":
-// both would then send the same name.
+// has it), the ways that fit an explicit HTTP/2 or HTTP/3 transport, and
+// with a server name of its own, no "plain" beside "sni": both would then
+// send the same name.
 func (o Options) apply(ways []evasion.Tunnel) []evasion.Tunnel {
 	if o.Way != "" {
 		for _, w := range ways {
 			if w.Name == o.Way {
 				return []evasion.Tunnel{w}
 			}
+		}
+	}
+	if o.Transport == "h2" && len(ways) > 1 {
+		out := make([]evasion.Tunnel, 0, len(ways))
+		for _, w := range ways {
+			if !slices.Contains(w.Args, "--h3") {
+				out = append(out, w)
+			}
+		}
+		if len(out) > 0 {
+			ways = out
+		}
+	} else if o.Transport == "h3" && len(ways) > 1 {
+		out := make([]evasion.Tunnel, 0, len(ways))
+		for _, w := range ways {
+			if !slices.Contains(w.Args, "--fragment") {
+				out = append(out, w)
+			}
+		}
+		if len(out) > 0 {
+			ways = out
 		}
 	}
 	if o.SNI != "" && len(ways) > 1 {
@@ -243,6 +282,40 @@ func (o Options) apply(ways []evasion.Tunnel) []evasion.Tunnel {
 		}
 	}
 	return ways
+}
+
+// buildArgs constructs the engine's CLI arguments for way w and bind addr,
+// ensuring explicit Transport and Opener choices override w's own flags.
+func (o Options) buildArgs(addr string, w evasion.Tunnel) []string {
+	args := []string{"--masque"}
+	if o.Transport != "" || (!slices.Contains(w.Args, "--h3") && !slices.Contains(w.Args, "--h2")) {
+		args = append(args, o.transportArg())
+	}
+	args = append(args, "--bind", addr)
+	for i := 0; i < len(w.Args); i++ {
+		a := w.Args[i]
+		if a == "--h3" && (o.Transport == "h2" || slices.Contains(args, "--h3")) {
+			continue
+		}
+		if a == "--h2" && (o.Transport == "h3" || slices.Contains(args, "--h2")) {
+			continue
+		}
+		if a == "--opener" && (o.Transport == "h2" || o.Opener != "") {
+			if i+1 < len(w.Args) {
+				i++
+			}
+			continue
+		}
+		args = append(args, a)
+	}
+	if o.Transport == "h3" {
+		if o.Opener != "" {
+			args = append(args, "--opener", o.Opener)
+		} else if !slices.Contains(args, "--opener") {
+			args = append(args, "--opener", "stun")
+		}
+	}
+	return args
 }
 
 // env is the engine's environment for o (aether's AETHER_MASQUE_SNI,
@@ -280,7 +353,7 @@ func (o Options) String() string {
 	if o.MTU != 0 {
 		mtu = fmt.Sprint(o.MTU)
 	}
-	for _, kv := range [][2]string{{"sni", o.SNI}, {"ip", o.IP}, {"endpoint", o.Endpoint}, {"way", o.Way}, {"scan", o.Scan}, {"mtu", mtu}, {"fingerprint", o.Fingerprint}, {"transport", o.Transport}, {"noize", o.Noize}} {
+	for _, kv := range [][2]string{{"sni", o.SNI}, {"ip", o.IP}, {"endpoint", o.Endpoint}, {"way", o.Way}, {"scan", o.Scan}, {"mtu", mtu}, {"fingerprint", o.Fingerprint}, {"transport", o.Transport}, {"opener", o.Opener}, {"noize", o.Noize}} {
 		if kv[1] != "" {
 			parts = append(parts, kv[0]+"="+kv[1])
 		}
@@ -610,20 +683,7 @@ func (e *Engine) run(ctx context.Context, bin, dir, addr string, w evasion.Tunne
 	// no HTTP/3 tunnel carried traffic on any gateway, port, or noise). The
 	// last gateway that worked is tried first.
 	opts := e.options()
-	args := []string{"--masque"}
-	if opts.Transport != "" || (!slices.Contains(w.Args, "--h3") && !slices.Contains(w.Args, "--h2")) {
-		args = append(args, opts.transportArg())
-	}
-	args = append(args, "--bind", addr)
-	for _, a := range w.Args {
-		if a == "--h3" && slices.Contains(args, "--h3") {
-			continue
-		}
-		args = append(args, a)
-	}
-	if opts.Transport == "h3" && !slices.Contains(args, "--opener") {
-		args = append(args, "--opener", "stun")
-	}
+	args := opts.buildArgs(addr, w)
 	wayEnv, sni, err := e.chooseSNI(runCtx, dir, w)
 	e.sni.Store(&sni)
 	if err != nil {

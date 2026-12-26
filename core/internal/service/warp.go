@@ -473,6 +473,7 @@ func warpOptions(n config.Network) warp.Options {
 		MTU:         n.WarpMTU,
 		Fingerprint: n.WarpFingerprint,
 		Transport:   n.WarpTransport,
+		Opener:      n.WarpOpener,
 		Noize:       n.WarpNoize,
 	}
 }

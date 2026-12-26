@@ -13,8 +13,12 @@ func TestValidateWarpSettings(t *testing.T) {
 		{WarpScan: "turbo", WarpMTU: 576},
 		{WarpMTU: 1500},
 		{WarpFingerprint: "chrome"},
+		{WarpFingerprint: "chrome-120"},
 		{WarpFingerprint: "firefox"},
-		{WarpTransport: "h3", WarpNoize: "gfw"},
+		{WarpTransport: "h2"},
+		{WarpTransport: "h3", WarpOpener: "stun", WarpNoize: "gfw"},
+		{WarpTransport: "h3", WarpOpener: "quic-v2"},
+		{WarpTransport: "h3", WarpOpener: "off"},
 	}
 	for _, n := range good {
 		if err := validateWarp(n); err != nil {
@@ -34,7 +38,8 @@ func TestValidateWarpSettings(t *testing.T) {
 		{WarpMTU: 1501},
 		{WarpMTU: -1},
 		{WarpFingerprint: "safari"},
-		{WarpTransport: "h2"},
+		{WarpTransport: "quic"},
+		{WarpOpener: "icmp"},
 		{WarpNoize: "loud"},
 	}
 	for _, n := range bad {
