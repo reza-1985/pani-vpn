@@ -163,7 +163,7 @@ class _SessionTimerPillState extends State<SessionTimerPill> {
   }
 }
 
-/// Customizable row of quick server chips (`WARP`, `US`, `DE`, `NL`, ...)
+/// Customizable row of quick server chips (`WARP`, `US`, `DE`, `AI Server`, ...)
 /// with an inline edit button opening [showQuickServersEditor].
 class QuickSwitcherRow extends StatefulWidget {
   const QuickSwitcherRow({
@@ -233,9 +233,15 @@ class _QuickSwitcherRowState extends State<QuickSwitcherRow> {
     return ListenableBuilder(
       listenable: widget.settings,
       builder: (context, _) {
-        final items = widget.settings.quickServers;
+        final items = [
+          for (final c in widget.settings.quickServers)
+            if (c.toUpperCase() != psiphonPlace ||
+                widget.status.psiphonAvailable)
+              c,
+        ];
         return Center(
           child: Row(
+            textDirection: TextDirection.ltr,
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -244,6 +250,7 @@ class _QuickSwitcherRowState extends State<QuickSwitcherRow> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: Row(
+                    textDirection: TextDirection.ltr,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (var i = 0; i < items.length; i++) ...[
@@ -336,7 +343,7 @@ class _QuickChip extends StatelessWidget {
 
     final inner = Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isSpecial ? 10 : 8,
+        horizontal: isSpecial ? 9 : 8,
         vertical: 5,
       ),
       decoration: BoxDecoration(

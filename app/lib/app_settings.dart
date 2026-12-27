@@ -101,8 +101,9 @@ class AppSettings extends ChangeNotifier {
   Set<String> hiddenConnectionColumns = {'inbound', 'traffic', 'duration'};
 
   /// Default pinned shortcuts shown in the Home screen's Quick Switcher.
-  static const defaultQuickServers = ['WARP', 'US', 'DE', 'NL'];
+  static const defaultQuickServers = ['WARP', 'US', 'DE', 'PSIPHON'];
   static const maxQuickServers = 6;
+  static const _quickServersVersion = 2;
 
   /// User-customizable countries/WARP shortcuts shown on the Home screen.
   List<String> quickServers = List<String>.of(defaultQuickServers);
@@ -283,7 +284,17 @@ class AppSettings extends ChangeNotifier {
             for (final item in v.whereType<String>())
               if (item.trim().isNotEmpty) item.trim().toUpperCase(),
           ];
-          s.quickServers = parsed.take(maxQuickServers).toList();
+          final version = j['quick_servers_v'];
+          final isOldDefault =
+              version != _quickServersVersion &&
+              parsed.length == 4 &&
+              parsed[0] == 'WARP' &&
+              parsed[1] == 'US' &&
+              parsed[2] == 'DE' &&
+              parsed[3] == 'NL';
+          s.quickServers = isOldDefault
+              ? List<String>.of(defaultQuickServers)
+              : parsed.take(maxQuickServers).toList();
         }
       }
     } on FileSystemException {
@@ -387,6 +398,7 @@ class AppSettings extends ChangeNotifier {
           'udp_notice': udpNotice,
           'hidden_connection_columns': hiddenConnectionColumns.toList(),
           'quick_servers': quickServers,
+          'quick_servers_v': _quickServersVersion,
         }),
       );
     } on FileSystemException {
