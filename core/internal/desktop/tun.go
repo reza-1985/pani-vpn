@@ -20,6 +20,7 @@ import (
 	"github.com/armanlife/arman-vpn-client/core/internal/logx"
 	"github.com/armanlife/arman-vpn-client/core/internal/portowner"
 	"github.com/armanlife/arman-vpn-client/core/internal/proxy"
+	"github.com/armanlife/arman-vpn-client/core/internal/psiphon"
 	"github.com/armanlife/arman-vpn-client/core/internal/service"
 	"github.com/armanlife/arman-vpn-client/core/internal/tunapi"
 	"github.com/armanlife/arman-vpn-client/core/internal/version"
@@ -200,16 +201,19 @@ func (t *tunSync) run(ctx context.Context) {
 }
 
 // tunPrograms are the programs that skip the VPN, as the service takes
-// them, the WARP engine, and the upstream proxy's program on this computer
-// (upstream, a file name; checkUpstream): each is the core's way out, and
-// its own connections through the TUN would loop back into it.
+// them, the WARP and Psiphon engines, and the upstream proxy's program on
+// this computer (upstream, a file name; checkUpstream): each is the core's
+// way out, and its own connections through the TUN would loop back into it.
 func tunPrograms(programs []config.TunProgram, upstream string) []tunapi.Program {
-	out := make([]tunapi.Program, 0, len(programs)+2)
+	out := make([]tunapi.Program, 0, len(programs)+3)
 	for _, p := range programs {
 		out = append(out, tunapi.Program{Name: p.Name, UDPOnly: p.UDPOnly})
 	}
 	ways := []string{upstream}
 	if bin, ok := warp.Binary(); ok {
+		ways = append(ways, filepath.Base(bin))
+	}
+	if bin, ok := psiphon.Binary(); ok {
 		ways = append(ways, filepath.Base(bin))
 	}
 	for _, name := range ways {

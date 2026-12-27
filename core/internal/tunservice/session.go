@@ -6,6 +6,8 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -90,6 +92,16 @@ func newSession(s *Server, owner *tunapi.Conn, client string, protocol int, m tu
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	trusted := []string{s.cfg.Self, client}
+	if client != "" {
+		dir := filepath.Dir(client)
+		for _, helper := range []string{"aether.exe", "psiphon.exe", "aether", "psiphon"} {
+			p := filepath.Join(dir, helper)
+			if info, err := os.Stat(p); err == nil && !info.IsDir() {
+				trusted = append(trusted, p)
+			}
+		}
+	}
 	sess := &session{
 		owner:  owner,
 		server: s,
@@ -99,7 +111,7 @@ func newSession(s *Server, owner *tunapi.Conn, client string, protocol int, m tu
 			return tun.SOCKS5Associate(ctx, m.Proxy, m.Username, m.Password)
 		},
 		protocol: protocol,
-		trusted:  []string{s.cfg.Self, client},
+		trusted:  trusted,
 		ctx:      ctx,
 		cancel:   cancel,
 	}

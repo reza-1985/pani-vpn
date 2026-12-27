@@ -12,7 +12,9 @@ import (
 // choice.
 var ownPrograms = map[string]bool{
 	"arman-vpn.exe": true, "arman-vpn-core.exe": true, "arman-vpn-tun.exe": true,
+	"aether.exe": true, "psiphon.exe": true,
 	"arman-vpn": true, "arman-vpn-core": true, "arman-vpn-tun": true,
+	"aether": true, "psiphon": true,
 }
 
 // runningPrograms are the programs running on this computer, for the TUN
