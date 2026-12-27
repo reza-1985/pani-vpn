@@ -15,18 +15,20 @@ import (
 // NetworkProfile stores the exact PattNG-style winning WARP connection
 // parameters for one network key (e.g. "cell:43211", "wifi:192.168.1.1").
 type NetworkProfile struct {
-	Transport string    `json:"transport"`        // "h3" or "h2"
-	Endpoint  string    `json:"endpoint"`         // "ip:port"
-	SNI       string    `json:"sni,omitempty"`    // single winning SNI
-	Opener    string    `json:"opener,omitempty"` // "stun", "quic-v2", "off", or ""
+	Transport string    `json:"transport"`            // "h3" or "h2"
+	Endpoint  string    `json:"endpoint"`             // "ip:port"
+	SNI       string    `json:"sni,omitempty"`        // single winning SNI
+	Opener    string    `json:"opener,omitempty"`     // "stun", "quic-v2", "off", or ""
+	FailCount int       `json:"fail_count,omitempty"` // consecutive reconnect failures
 	Updated   time.Time `json:"updated"`
 }
 
 const (
 	profilesFile       = "profiles.json"
 	profileMaxAge      = 30 * 24 * time.Hour
+	profileMaxFailures = 2
 	lastConnFile       = "aether-masque-lastconn.toml"
-	fastProfileTimeout = 6 * time.Second
+	fastProfileTimeout = 9 * time.Second
 	cellularHedgeDelay = 5 * time.Second
 	wifiHedgeDelay     = 4 * time.Second
 )
@@ -92,6 +94,7 @@ func saveProfile(dir, key string, p NetworkProfile) {
 	defer profilesMu.Unlock()
 	m := readProfilesLocked(dir)
 	now := time.Now()
+	p.FailCount = 0
 	p.Updated = now
 	m[key] = p
 	for k, v := range m {
@@ -100,6 +103,32 @@ func saveProfile(dir, key string, p NetworkProfile) {
 		}
 	}
 	writeProfilesLocked(dir, m)
+}
+
+// recordProfileFailure increments a saved profile's consecutive failure count
+// and deletes it only after profileMaxFailures misses, so a single transient
+// handshake drop does not erase a working profile.
+func recordProfileFailure(dir, key string) (deleted bool, fails int) {
+	if dir == "" || key == "" {
+		return false, 0
+	}
+	profilesMu.Lock()
+	defer profilesMu.Unlock()
+	m := readProfilesLocked(dir)
+	p, ok := m[key]
+	if !ok {
+		return false, 0
+	}
+	p.FailCount++
+	fails = p.FailCount
+	if p.FailCount >= profileMaxFailures {
+		delete(m, key)
+		deleted = true
+	} else {
+		m[key] = p
+	}
+	writeProfilesLocked(dir, m)
+	return deleted, fails
 }
 
 func deleteProfile(dir, key string) {

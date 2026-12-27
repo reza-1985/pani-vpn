@@ -151,6 +151,7 @@ class CoreService : VpnService() {
                 setUnderlyingNetworks(arrayOf(network))
                 mobile.Mobile.setUnderlyingNetwork(kind, key)
                 if (changed) {
+                    CrashReport.note("network changed kind=$kind key=$key")
                     mobile.Mobile.networkChanged(true)
                     reportedDown = false
                 }
@@ -166,6 +167,7 @@ class CoreService : VpnService() {
                 if (key.isNotEmpty() && key != currentKey) {
                     val hadRealGateway = currentKey.isNotEmpty() && !currentKey.endsWith(":unknown")
                     currentKey = key
+                    CrashReport.note("network updated kind=$kind key=$key")
                     mobile.Mobile.setUnderlyingNetwork(kind, key)
                     if (hadRealGateway && !key.endsWith(":unknown")) {
                         mobile.Mobile.networkChanged(true)
@@ -781,6 +783,7 @@ class CoreService : VpnService() {
                 val (kind, key) = describeNetwork(context, network)
                 if (kind.isNotEmpty() || key.isNotEmpty()) {
                     mobile.Mobile.setUnderlyingNetwork(kind, key)
+                    CrashReport.note("network initial kind=$kind key=$key")
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "reporting underlying network failed", e)

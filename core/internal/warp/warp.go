@@ -604,6 +604,9 @@ func (e *Engine) supervise(ctx context.Context, bin, dir, addr string, ways []ev
 		e.superviseAuto(ctx, bin, dir, addr, ways, h3Idx, h2Idx, opts, markReady)
 		return
 	}
+	if manual {
+		logx.Info("WARP: auto profile mode bypassed (%s)", opts.String())
+	}
 	tried := 0 // ways tried in this round without a gateway
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		e.way.Store(int32(way))
@@ -684,8 +687,10 @@ func (e *Engine) superviseAuto(ctx context.Context, bin, dir, addr string, ways 
 	}
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		key := e.networkKey()
+		kind := netstate.UnderlyingKind()
 		lost := networkLost.Load()
 		started := time.Now()
+		logx.Info("WARP: auto start network=%q kind=%q attempt=%d", key, kind, attempt)
 
 		// Step 1: Fast reconnect using saved per-network profile.
 		if prof, ok := loadProfile(dir, key); ok {
@@ -696,7 +701,7 @@ func (e *Engine) superviseAuto(ctx context.Context, bin, dir, addr string, ways 
 			e.mu.Unlock()
 			sni := prof.SNI
 			e.sni.Store(&sni)
-			logx.Info("WARP: fast-reconnecting network=%s transport=%s peer=%s sni=%s opener=%s", key, prof.Transport, prof.Endpoint, prof.SNI, prof.Opener)
+			logx.Info("WARP: profile HIT network=%s transport=%s peer=%s sni=%s opener=%s fails=%d", key, prof.Transport, prof.Endpoint, prof.SNI, prof.Opener, prof.FailCount)
 			end, err, timedOut := e.runProfileFast(ctx, bin, dir, addr, prof, opts, markReady)
 			e.ready.Store(false)
 			if ctx.Err() != nil {
@@ -717,7 +722,7 @@ func (e *Engine) superviseAuto(ctx context.Context, bin, dir, addr string, ways 
 			}
 			if networkLost.Load() != lost || netstate.ReportedDown() {
 				wait := restartSteps[min(attempt, len(restartSteps)-1)]
-				logx.Warn("WARP: saved profile stalled while network was away; retrying in %s", wait)
+				logx.Warn("WARP: saved profile stalled while network was away; keeping profile and retrying in %s", wait)
 				select {
 				case <-ctx.Done():
 					return
@@ -730,18 +735,24 @@ func (e *Engine) superviseAuto(ctx context.Context, bin, dir, addr string, ways 
 			case timedOut:
 				why = fmt.Sprintf("timed out after %s", fastProfileTimeout)
 			case end.cutShort:
-				why = "cut short / failed before validation"
+				why = "cut short"
 			case end.noGateway:
 				why = "no gateway"
 			}
-			logx.Warn("WARP: saved profile %s (%s); clearing and starting smart scan network=%s", prof.Endpoint, why, key)
-			deleteProfile(dir, key)
+			deleted, fails := recordProfileFailure(dir, key)
+			if deleted {
+				logx.Warn("WARP: saved profile %s (%s, fails=%d); removed profile and starting smart scan network=%s", prof.Endpoint, why, fails, key)
+			} else {
+				logx.Warn("WARP: saved profile %s (%s, fails=%d/%d); keeping profile and falling back to smart scan network=%s", prof.Endpoint, why, fails, profileMaxFailures, key)
+			}
 			e.fastPath.Store(false)
+		} else {
+			logx.Info("WARP: profile MISS network=%q; starting smart scan", key)
 		}
 
 		// Step 2: Smart scan with isolated H3 and H2 working directories.
-		primary, secondary, delay := smartScanPlan(netstate.UnderlyingKind())
-		logx.Info("WARP: smart scan kind=%s primary=%s fallback=%s after=%s network=%s", netstate.UnderlyingKind(), primary, secondary, delay, key)
+		primary, secondary, delay := smartScanPlan(kind)
+		logx.Info("WARP: smart scan kind=%s primary=%s fallback=%s after=%s network=%s", kind, primary, secondary, delay, key)
 		end, err, won := e.runSmartScan(ctx, bin, dir, addr, ways, idxOf(primary), idxOf(secondary), primary, secondary, delay, opts, markReady)
 		e.ready.Store(false)
 		if ctx.Err() != nil {
@@ -835,12 +846,7 @@ func (e *Engine) runProfileFast(ctx context.Context, bin, baseDir, addr string, 
 	}, func() {
 		end.cutShort = true
 		cancel()
-	}, func() {
-		if !up.Load() {
-			end.cutShort = true
-			cancel()
-		}
-	})
+	}, nil)
 	err = cmd.Wait()
 	if end.noGateway || end.cutShort || timedOut.Load() {
 		err = nil
@@ -898,13 +904,16 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 			logx.Info("WARP: smart scan winner way=%s transport=%s peer=%s sni=%s opener=%s socks=%s", ways[wIdx].Name, transport, ep, sni, opener, wAddr)
 			cancelOther()
 			key := e.networkKey()
-			if ep != "" {
+			if key != "" && ep != "" {
 				saveProfile(baseDir, key, NetworkProfile{
 					Transport: transport,
 					Endpoint:  ep,
 					SNI:       sni,
 					Opener:    opener,
 				})
+				logx.Info("WARP: saved profile network=%s transport=%s peer=%s sni=%s opener=%s", key, transport, ep, sni, opener)
+			} else {
+				logx.Warn("WARP: profile NOT saved network=%q peer=%q", key, ep)
 			}
 			rememberSNI(baseDir, key, sni)
 			markReady()

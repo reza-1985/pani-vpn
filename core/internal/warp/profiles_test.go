@@ -36,6 +36,28 @@ func TestNetworkProfilesCRUD(t *testing.T) {
 	if _, ok := loadProfile(dir, key); ok {
 		t.Fatal("expected profile to be deleted")
 	}
+
+	// Single transient failure keeps the profile; second deletes it; success resets FailCount.
+	saveProfile(dir, key, want)
+	if deleted, fails := recordProfileFailure(dir, key); deleted || fails != 1 {
+		t.Fatalf("first fail: deleted=%v fails=%d", deleted, fails)
+	}
+	if _, ok := loadProfile(dir, key); !ok {
+		t.Fatal("expected profile kept after 1 transient failure")
+	}
+	saveProfile(dir, key, want)
+	if got, ok := loadProfile(dir, key); !ok || got.FailCount != 0 {
+		t.Fatalf("expected FailCount reset after save, got %+v ok=%v", got, ok)
+	}
+	if deleted, fails := recordProfileFailure(dir, key); deleted || fails != 1 {
+		t.Fatalf("first fail after reset: deleted=%v fails=%d", deleted, fails)
+	}
+	if deleted, fails := recordProfileFailure(dir, key); !deleted || fails != 2 {
+		t.Fatalf("second fail: deleted=%v fails=%d", deleted, fails)
+	}
+	if _, ok := loadProfile(dir, key); ok {
+		t.Fatal("expected profile deleted after 2 consecutive failures")
+	}
 }
 
 func TestReadLastConnProfile(t *testing.T) {
