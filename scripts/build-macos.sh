@@ -85,6 +85,19 @@ else
   echo "No WARP engine in $root/third_party/aether/macos-*; the build has no WARP" >&2
 fi
 
+# The Psiphon / AI Server engine (core/internal/psiphon) beside the core,
+# with its config in Contents/Resources (only code may live in Contents/MacOS).
+psiphon_bin="$app/Contents/MacOS/psiphon"
+psiphon_cfg_src="$root/app/android/app/src/main/assets/psiphon_config.json"
+if [ -f "$root/third_party/psiphon/macos-arm64/psiphon" ] && [ -f "$root/third_party/psiphon/macos-amd64/psiphon" ] && [ -f "$psiphon_cfg_src" ]; then
+  lipo -create -output "$psiphon_bin" "$root/third_party/psiphon/macos-arm64/psiphon" "$root/third_party/psiphon/macos-amd64/psiphon"
+  chmod 0755 "$psiphon_bin"
+  mkdir -p "$app/Contents/Resources"
+  cp "$psiphon_cfg_src" "$app/Contents/Resources/psiphon_config.json"
+else
+  echo "No Psiphon engine in $root/third_party/psiphon/macos-*; the build has no AI Server" >&2
+fi
+
 # Links under the app's and the core's names before 1.0.9, which the update
 # of those versions checks for (core/internal/update/legacy_darwin.go); they
 # stay, as the bundle is sealed.
@@ -95,6 +108,7 @@ ln -s arman-vpn-core "$app/Contents/MacOS/firefox-vpn-core"
 codesign --force --sign - "$core"
 codesign --force --sign - "$tun"
 [ ! -f "$engine" ] || codesign --force --sign - "$engine"
+[ ! -f "$psiphon_bin" ] || codesign --force --sign - "$psiphon_bin"
 codesign --force --deep --sign - "$app"
 # The TUN service's update signature is of its executable as signed, and
 # goes to Contents/Resources (only code may be in Contents/MacOS); the app

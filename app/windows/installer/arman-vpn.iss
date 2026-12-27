@@ -298,7 +298,7 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM arman-vpn-core.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   AppDir := ExpandConstant('{app}');
   StringChangeEx(AppDir, '''', '''''', True);
-  PsCmd := '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process -Name ''aether'' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + ''', [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue"';
+  PsCmd := '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process -Name ''aether'',''psiphon'' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + ''', [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue"';
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(500);
 end;

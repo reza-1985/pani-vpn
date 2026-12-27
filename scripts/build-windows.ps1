@@ -99,6 +99,16 @@ if (Test-Path $warpEngine) {
     Write-Host "No WARP engine at $warpEngine; the build has no WARP"
 }
 
+# The Psiphon / AI Server engine (core/internal/psiphon), when present.
+$psiphonEngine = "$root\third_party\psiphon\windows-x64\psiphon.exe"
+$psiphonConfig = "$root\app\android\app\src\main\assets\psiphon_config.json"
+if ((Test-Path $psiphonEngine) -and (Test-Path $psiphonConfig)) {
+    Copy-Item $psiphonEngine "$out\core\psiphon.exe" -Force
+    Copy-Item $psiphonConfig "$out\core\psiphon_config.json" -Force
+} else {
+    Write-Host "No Psiphon engine at $psiphonEngine; the build has no AI Server"
+}
+
 # A clean copy named as the user sees it, for the zip and the installer.
 $stage = "$root\dist\.stage-$version"
 $app = "$stage\Pani VPN"

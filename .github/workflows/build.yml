@@ -188,6 +188,19 @@ jobs:
         uses: ./.github/actions/warp-engine
         with:
           platforms: windows-x86_64.zip=windows-x64
+      - name: Build Psiphon engine (Windows)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "third_party/psiphon/windows-x64" | Out-Null
+          Push-Location psiphon
+          try {
+            $env:GOTOOLCHAIN = "go1.26.10"
+            $env:CGO_ENABLED = "0"
+            $env:GOOS = "windows"
+            $env:GOARCH = "amd64"
+            go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0" -o "../third_party/psiphon/windows-x64/psiphon.exe" .
+            if ($LASTEXITCODE -ne 0) { throw "psiphon windows build failed" }
+          } finally { Pop-Location }
       - name: Generate Windows icons and web assets
         run: |
           python -c "import PIL" 2>$null; if ($LASTEXITCODE -ne 0) { python -m pip install --quiet pillow }
@@ -233,6 +246,17 @@ jobs:
         uses: ./.github/actions/warp-engine
         with:
           platforms: macos-arm64.tar.gz=macos-arm64 macos-x86_64.tar.gz=macos-amd64
+      - name: Build Psiphon engine (macOS)
+        run: |
+          for arch in arm64 amd64; do
+            mkdir -p "third_party/psiphon/macos-$arch"
+            (
+              cd psiphon
+              GOTOOLCHAIN=go1.26.10 CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" \
+                go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -checklinkname=0" \
+                -o "../third_party/psiphon/macos-$arch/psiphon" .
+            )
+          done
       - name: Generate orb face asset and web logo
         run: |
           python3 -c "import PIL" 2>/dev/null || python3 -m pip install --break-system-packages --quiet pillow

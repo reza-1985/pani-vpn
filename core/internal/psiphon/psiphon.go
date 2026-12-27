@@ -47,24 +47,48 @@ func SetBinary(path string) { binaryPath.Store(&path) }
 // SetConfig sets the path to the base psiphon_config.json file.
 func SetConfig(path string) { configPath.Store(&path) }
 
-// Binary returns the configured Psiphon binary path and whether it exists.
+// Binary returns the Psiphon binary path (configured via SetBinary, or beside
+// the core executable on desktop platforms) and whether it exists.
 func Binary() (string, bool) {
-	p := binaryPath.Load()
-	if p == nil || *p == "" {
+	path := ""
+	if p := binaryPath.Load(); p != nil && *p != "" {
+		path = *p
+	} else if exe, err := os.Executable(); err == nil {
+		name := "psiphon"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		path = filepath.Join(filepath.Dir(exe), name)
+	}
+	if path == "" {
 		return "", false
 	}
-	info, err := os.Stat(*p)
-	return *p, err == nil && !info.IsDir()
+	info, err := os.Stat(path)
+	return path, err == nil && !info.IsDir()
 }
 
-// ConfigPath returns the configured base config path and whether it exists.
+// ConfigPath returns the base config path (configured via SetConfig, beside the
+// core executable on Windows/Linux, or in ../Resources on macOS) and whether
+// it exists.
 func ConfigPath() (string, bool) {
-	p := configPath.Load()
-	if p == nil || *p == "" {
+	if p := configPath.Load(); p != nil && *p != "" {
+		info, err := os.Stat(*p)
+		return *p, err == nil && !info.IsDir()
+	}
+	exe, err := os.Executable()
+	if err != nil {
 		return "", false
 	}
-	info, err := os.Stat(*p)
-	return *p, err == nil && !info.IsDir()
+	dir := filepath.Dir(exe)
+	for _, candidate := range []string{
+		filepath.Join(dir, "psiphon_config.json"),
+		filepath.Join(dir, "..", "Resources", "psiphon_config.json"),
+	} {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate, true
+		}
+	}
+	return "", false
 }
 
 // Available reports whether both the Psiphon executable and base config exist.
@@ -102,7 +126,7 @@ func BuildConfig(base []byte, dataDir, socksAddr, region, upstreamSOCKS string) 
 	cfg["EgressRegion"] = NormalizeRegion(region)
 	cfg["BpbSocksListen"] = socksAddr
 	cfg["BpbDnsListen"] = ""
-	cfg["ClientPlatform"] = "android_pani_vpn"
+	cfg["ClientPlatform"] = runtime.GOOS + "_pani_vpn"
 	if upstreamSOCKS != "" {
 		if !strings.Contains(upstreamSOCKS, "://") {
 			upstreamSOCKS = "socks5://" + upstreamSOCKS
@@ -223,6 +247,7 @@ func (e *Engine) Start(dataDir, upstreamSOCKS, region string) (string, error) {
 	cmd := exec.CommandContext(ctx, bin, "-config", runtimeCfg)
 	cmd.Dir = dataDir
 	cmd.Env = engineEnv(bin)
+	hideWindow(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
