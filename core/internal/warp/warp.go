@@ -595,42 +595,21 @@ func (e *Engine) supervise(ctx context.Context, bin, dir, addr string, ways []ev
 	defer close(done)
 	var once sync.Once
 	markReady := func() { once.Do(func() { close(readyCh) }) }
-	tried := 0 // ways tried in this round without a gateway
 	opts := e.options()
+	h3Idx := wayIndex(ways, "h3-stun")
+	h2Idx := wayIndex(ways, "sni")
+	hasAutoPair := len(ways) > 1 && ways[h3Idx].Name == "h3-stun" && ways[h2Idx].Name == "sni"
+	manual := opts.Way != "" || opts.Transport != "" || opts.Endpoint != "" || opts.SNI != "" || opts.Opener != "" || opts.IP != "" || opts.Scan != "" || opts.Noize != ""
+	if hasAutoPair && !manual {
+		e.superviseAuto(ctx, bin, dir, addr, ways, h3Idx, h2Idx, opts, markReady)
+		return
+	}
+	tried := 0 // ways tried in this round without a gateway
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		e.way.Store(int32(way))
 		started := time.Now()
 		lost := networkLost.Load()
-		var (
-			end runEnd
-			err error
-		)
-		otherName := ""
-		if attempt == 0 && opts.Way == "" && opts.Transport == "" && len(ways) > 1 {
-			switch ways[way].Name {
-			case "h3-stun":
-				otherName = "sni"
-			case "sni":
-				otherName = "h3-stun"
-			}
-		}
-		if otherName != "" {
-			if otherIdx := wayIndex(ways, otherName); otherIdx != way && ways[otherIdx].Name == otherName {
-				delay := hedgeDelay
-				if e.hadMemory.Load() {
-					delay = hedgeKnownDelay
-				}
-				var won bool
-				end, err, won = e.runHedge(ctx, bin, dir, addr, ways, way, otherIdx, delay, markReady)
-				if won && ctx.Err() != nil {
-					return
-				}
-			} else {
-				end, err = e.run(ctx, bin, dir, addr, ways[way], markReady)
-			}
-		} else {
-			end, err = e.run(ctx, bin, dir, addr, ways[way], markReady)
-		}
+		end, err := e.run(ctx, bin, dir, addr, ways[way], markReady)
 		e.ready.Store(false)
 		if ctx.Err() != nil {
 			return
@@ -686,6 +665,372 @@ func (e *Engine) supervise(ctx context.Context, bin, dir, addr string, ways []ev
 		case <-time.After(wait):
 		}
 	}
+}
+
+// superviseAuto implements the PattNG-style automatic WARP lifecycle:
+//  1. Fast reconnect (<1s) using the saved profiles.json entry for the
+//     current network key (--peer <endpoint>, exact transport/SNI/opener).
+//     If it does not validate within 6s or fails before validation, delete
+//     the stale profile and immediately enter smart scan.
+//  2. Smart scan using isolated directories (warp/h3 and warp/h2) with
+//     chatgpt.com first: cellular starts H3 (balanced, stun) and races H2
+//     after 5s; Wi-Fi/desktop starts H2 (turbo) and races H3 after 4s.
+func (e *Engine) superviseAuto(ctx context.Context, bin, dir, addr string, ways []evasion.Tunnel, h3Idx, h2Idx int, opts Options, markReady func()) {
+	idxOf := func(transport string) int {
+		if transport == "h3" {
+			return h3Idx
+		}
+		return h2Idx
+	}
+	for attempt := 0; ctx.Err() == nil; attempt++ {
+		key := e.networkKey()
+		lost := networkLost.Load()
+		started := time.Now()
+
+		// Step 1: Fast reconnect using saved per-network profile.
+		if prof, ok := loadProfile(dir, key); ok {
+			wIdx := idxOf(prof.Transport)
+			e.way.Store(int32(wIdx))
+			e.mu.Lock()
+			e.addr = addr
+			e.mu.Unlock()
+			sni := prof.SNI
+			e.sni.Store(&sni)
+			logx.Info("WARP: fast-reconnecting network=%s transport=%s peer=%s sni=%s opener=%s", key, prof.Transport, prof.Endpoint, prof.SNI, prof.Opener)
+			end, err, timedOut := e.runProfileFast(ctx, bin, dir, addr, prof, opts, markReady)
+			e.ready.Store(false)
+			if ctx.Err() != nil {
+				return
+			}
+			if end.ready && !end.cutShort {
+				if time.Since(started) > 5*time.Minute {
+					attempt = 0
+				}
+				wait := restartSteps[min(attempt, len(restartSteps)-1)]
+				logx.Warn("WARP: fast-reconnect tunnel ended; restarting in %s err=%s", wait, logx.Err(err))
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
+				}
+				continue
+			}
+			if networkLost.Load() != lost || netstate.ReportedDown() {
+				wait := restartSteps[min(attempt, len(restartSteps)-1)]
+				logx.Warn("WARP: saved profile stalled while network was away; retrying in %s", wait)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
+				}
+				continue
+			}
+			why := "failed"
+			switch {
+			case timedOut:
+				why = fmt.Sprintf("timed out after %s", fastProfileTimeout)
+			case end.cutShort:
+				why = "cut short / failed before validation"
+			case end.noGateway:
+				why = "no gateway"
+			}
+			logx.Warn("WARP: saved profile %s (%s); clearing and starting smart scan network=%s", prof.Endpoint, why, key)
+			deleteProfile(dir, key)
+			e.fastPath.Store(false)
+		}
+
+		// Step 2: Smart scan with isolated H3 and H2 working directories.
+		primary, secondary, delay := smartScanPlan(netstate.UnderlyingKind())
+		logx.Info("WARP: smart scan kind=%s primary=%s fallback=%s after=%s network=%s", netstate.UnderlyingKind(), primary, secondary, delay, key)
+		end, err, won := e.runSmartScan(ctx, bin, dir, addr, ways, idxOf(primary), idxOf(secondary), primary, secondary, delay, opts, markReady)
+		e.ready.Store(false)
+		if ctx.Err() != nil {
+			return
+		}
+		if won && end.ready && !end.cutShort {
+			if time.Since(started) > 5*time.Minute {
+				attempt = 0
+			}
+			wait := restartSteps[min(attempt, len(restartSteps)-1)]
+			logx.Warn("WARP: tunnel exited after smart scan; restarting in %s err=%s", wait, logx.Err(err))
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			continue
+		}
+		if networkLost.Load() != lost || netstate.ReportedDown() {
+			wait := restartSteps[min(attempt, len(restartSteps)-1)]
+			logx.Warn("WARP: smart scan paused while network was away; retrying in %s", wait)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			continue
+		}
+		wait := restartSteps[min(attempt, len(restartSteps)-1)]
+		logx.Warn("WARP: smart scan found no working tunnel; trying again in %s err=%s", wait, logx.Err(err))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// runProfileFast executes a direct --peer reconnect using a saved NetworkProfile.
+func (e *Engine) runProfileFast(ctx context.Context, bin, baseDir, addr string, prof NetworkProfile, opts Options, markReady func()) (runEnd, error, bool) {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		up       atomic.Bool
+		timedOut atomic.Bool
+	)
+	timer := time.AfterFunc(fastProfileTimeout, func() {
+		if !up.Load() {
+			timedOut.Store(true)
+			cancel()
+		}
+	})
+	defer timer.Stop()
+
+	workDir, err := isolatedWorkDir(baseDir, prof.Transport)
+	if err != nil {
+		workDir = baseDir
+	}
+	args := profileArgs(addr, prof.Transport, prof.SNI, prof.Opener, prof.Endpoint, "", "v4")
+	env := profileEnv(prof.Transport, "", opts)
+	cmd := exec.CommandContext(runCtx, bin, args...)
+	cmd.Dir = workDir
+	cmd.Env = engineEnv(bin, env...)
+	hideWindow(cmd)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return runEnd{}, err, false
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return runEnd{}, fmt.Errorf("starting %s: %w", filepath.Base(bin), err), false
+	}
+	logx.Info("WARP: engine process started pid=%d way=%s (fast peer=%s)", cmd.Process.Pid, wayNameForTransport(prof.Transport), prof.Endpoint)
+	var end runEnd
+	e.followProfile(out, func(seenGW string) bool {
+		if up.CompareAndSwap(false, true) {
+			timer.Stop()
+			end.ready = true
+			e.ready.Store(true)
+			saveProfile(baseDir, e.networkKey(), prof)
+			rememberSNI(baseDir, e.networkKey(), prof.SNI)
+			if seenGW != "" {
+				logx.Info("WARP: fast-reconnect ready peer=%s", seenGW)
+			}
+			markReady()
+		}
+		return true
+	}, func() bool { return true }, func() {
+		end.noGateway = true
+		cancel()
+	}, func() {
+		end.cutShort = true
+		cancel()
+	}, func() {
+		if !up.Load() {
+			end.cutShort = true
+			cancel()
+		}
+	})
+	err = cmd.Wait()
+	if end.noGateway || end.cutShort || timedOut.Load() {
+		err = nil
+	}
+	return end, err, timedOut.Load()
+}
+
+// runSmartScan races primary and secondary transports inside isolated working
+// directories (warp/h3 and warp/h2) so concurrent scans never corrupt each
+// other's aether-masque-lastconn.toml.
+func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, ways []evasion.Tunnel, primaryIdx, secondaryIdx int, primary, secondary string, delay time.Duration, opts Options, markReady func()) (runEnd, error, bool) {
+	ctxA, cancelA := context.WithCancel(ctx)
+	ctxB, cancelB := context.WithCancel(ctx)
+	defer cancelA()
+	defer cancelB()
+
+	snis := smartScanSNIs(baseDir)
+	sniList := strings.Join(snis, ",")
+	firstSNI := ""
+	if len(snis) > 0 {
+		firstSNI = snis[0]
+	}
+
+	var (
+		winMu  sync.Mutex
+		winner = -1
+	)
+	claim := func(id int, transport string, wIdx int, wAddr, workDir, seenGW string, cancelOther context.CancelFunc) bool {
+		winMu.Lock()
+		if winner != -1 && winner != id {
+			winMu.Unlock()
+			return false
+		}
+		firstWin := winner == -1
+		winner = id
+		winMu.Unlock()
+		if firstWin {
+			syncIdentityBack(baseDir, workDir)
+			ep, sni, opener := readLastConnProfile(workDir)
+			if ep == "" {
+				ep = seenGW
+			}
+			if sni == "" {
+				sni = firstSNI
+			}
+			if opener == "" {
+				opener = defaultOpenerForTransport(transport)
+			}
+			e.mu.Lock()
+			e.addr = wAddr
+			e.mu.Unlock()
+			e.way.Store(int32(wIdx))
+			e.sni.Store(&sni)
+			e.ready.Store(true)
+			logx.Info("WARP: smart scan winner way=%s transport=%s peer=%s sni=%s opener=%s socks=%s", ways[wIdx].Name, transport, ep, sni, opener, wAddr)
+			cancelOther()
+			key := e.networkKey()
+			if ep != "" {
+				saveProfile(baseDir, key, NetworkProfile{
+					Transport: transport,
+					Endpoint:  ep,
+					SNI:       sni,
+					Opener:    opener,
+				})
+			}
+			rememberSNI(baseDir, key, sni)
+			markReady()
+		}
+		return true
+	}
+	isWinner := func(id int) bool {
+		winMu.Lock()
+		defer winMu.Unlock()
+		return winner == -1 || winner == id
+	}
+
+	runOne := func(rCtx context.Context, id int, transport string, wIdx int, wAddr string, cancelOther context.CancelFunc) hedgeOutcome {
+		workDir, err := isolatedWorkDir(baseDir, transport)
+		if err != nil {
+			workDir = baseDir
+		}
+		clearLastConn(workDir)
+		opener := defaultOpenerForTransport(transport)
+		scan := defaultScanForTransport(transport)
+		args := profileArgs(wAddr, transport, "", opener, "", scan, "v4")
+		env := profileEnv(transport, sniList, opts)
+		pCtx, pCancel := context.WithCancel(rCtx)
+		defer pCancel()
+		cmd := exec.CommandContext(pCtx, bin, args...)
+		cmd.Dir = workDir
+		cmd.Env = engineEnv(bin, env...)
+		hideWindow(cmd)
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			return hedgeOutcome{way: wIdx, err: err}
+		}
+		cmd.Stderr = cmd.Stdout
+		if err := cmd.Start(); err != nil {
+			return hedgeOutcome{way: wIdx, err: fmt.Errorf("starting %s: %w", filepath.Base(bin), err)}
+		}
+		logx.Info("WARP: engine process started pid=%d way=%s (scan dir=%s)", cmd.Process.Pid, ways[wIdx].Name, transport)
+		var end runEnd
+		e.followProfile(out, func(seenGW string) bool {
+			if claim(id, transport, wIdx, wAddr, workDir, seenGW, cancelOther) {
+				end.ready = true
+				return true
+			}
+			return false
+		}, func() bool { return isWinner(id) }, func() {
+			end.noGateway = true
+			pCancel()
+		}, func() {
+			end.cutShort = true
+			pCancel()
+		}, nil)
+		waitErr := cmd.Wait()
+		if end.noGateway || end.cutShort {
+			waitErr = nil
+		}
+		return hedgeOutcome{way: wIdx, end: end, err: waitErr}
+	}
+
+	chA := make(chan hedgeOutcome, 1)
+	go func() {
+		chA <- runOne(ctxA, 0, primary, primaryIdx, addr, cancelB)
+	}()
+
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+
+	var (
+		startedB bool
+		chB      = make(chan hedgeOutcome, 1)
+		resA     hedgeOutcome
+		gotA     bool
+	)
+	select {
+	case resA = <-chA:
+		gotA = true
+		if resA.end.ready && !resA.end.cutShort {
+			return resA.end, resA.err, true
+		}
+		if ctx.Err() != nil {
+			return resA.end, resA.err, false
+		}
+	case <-timer.C:
+		winMu.Lock()
+		won := winner == 0
+		winMu.Unlock()
+		if won {
+			resA = <-chA
+			return resA.end, resA.err, true
+		}
+	case <-ctx.Done():
+		cancelA()
+		cancelB()
+		resA = <-chA
+		return resA.end, resA.err, false
+	}
+
+	addrB, errB := pickPort()
+	if errB != nil {
+		if !gotA {
+			resA = <-chA
+		}
+		return resA.end, resA.err, resA.end.ready
+	}
+	startedB = true
+	logx.Info("WARP: way=%s still scanning after %s; racing way=%s in isolated dir", ways[primaryIdx].Name, delay, ways[secondaryIdx].Name)
+	go func() {
+		chB <- runOne(ctxB, 1, secondary, secondaryIdx, addrB, cancelA)
+	}()
+
+	var resB hedgeOutcome
+	if !gotA {
+		resA = <-chA
+	}
+	if startedB {
+		resB = <-chB
+	}
+	winMu.Lock()
+	w := winner
+	winMu.Unlock()
+	if w == 1 {
+		return resB.end, resB.err, true
+	}
+	if w == 0 {
+		return resA.end, resA.err, true
+	}
+	return runEnd{noGateway: true}, nil, false
 }
 
 // engineTuning is how every run of the engine is set:
@@ -888,7 +1233,15 @@ func (e *Engine) runAttempt(ctx context.Context, bin, dir, addr string, w evasio
 	cmd := exec.CommandContext(runCtx, bin, args...)
 	cmd.Dir = dir
 	// The settings made by hand last: they win over the way's own.
-	env := append(append([]string{}, engineTuning...), wayEnv...)
+	isH3 := opts.Transport == "h3" || (opts.Transport != "h2" && slices.Contains(w.Args, "--h3"))
+	env := make([]string, 0, len(engineTuning)+len(wayEnv)+16)
+	for _, kv := range engineTuning {
+		if isH3 && strings.HasPrefix(kv, "AETHER_MASQUE_MTU=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, wayEnv...)
 	if opts.Fingerprint == "" {
 		env = append(env, Fingerprints["chrome"]...)
 	}
@@ -947,10 +1300,17 @@ func (e *Engine) follow(r io.Reader, markReady, noGateway, cutShort func()) {
 }
 
 func (e *Engine) followWinner(r io.Reader, markReady, isActive func() bool, noGateway, cutShort func()) {
+	e.followProfile(r, func(string) bool { return markReady() }, isActive, noGateway, cutShort, nil)
+}
+
+func (e *Engine) followProfile(r io.Reader, markReady func(seenGateway string) bool, isActive func() bool, noGateway, cutShort, failedBeforeValidation func()) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	var upAt time.Time // when the tunnel came up; zero while it is down
-	short := 0         // tunnels cut short in a row
+	var (
+		upAt        time.Time // when the tunnel came up; zero while it is down
+		short       int       // tunnels cut short in a row
+		seenGateway string
+	)
 	for scanner.Scan() {
 		line := strings.TrimSpace(stripANSI(scanner.Text()))
 		if line == "" {
@@ -958,13 +1318,16 @@ func (e *Engine) followWinner(r io.Reader, markReady, isActive func() bool, noGa
 		}
 		msg := engineMessage(line)
 		e.noteLine(time.Now(), msg)
+		if i := strings.Index(msg, "using cloudflare edge "); i >= 0 {
+			seenGateway = strings.TrimSpace(msg[i+len("using cloudflare edge "):])
+		}
 		// The core's log gets what matters: ready, the gateway, WARP's exit,
 		// a lost tunnel, and errors. The rest (every address a search
 		// tries) is on the app's WARP page and in the verbose log.
 		switch {
 		case strings.Contains(line, "socks5 server listening"):
 			upAt = time.Now()
-			if markReady() {
+			if markReady(seenGateway) {
 				e.ready.Store(true)
 				if w := e.Way(); e.way.Load() > 0 {
 					logx.Info("WARP: ready way=%s %s", w, msg)
@@ -978,6 +1341,12 @@ func (e *Engine) followWinner(r io.Reader, markReady, isActive func() bool, noGa
 		case strings.Contains(msg, noGatewayLine):
 			logx.Warn("WARP: %s", msg)
 			noGateway()
+		case failedBeforeValidation != nil && strings.Contains(line, "tunnel failed before validation"):
+			if isActive() {
+				e.ready.Store(false)
+			}
+			logx.Warn("WARP: %s", msg)
+			failedBeforeValidation()
 		case strings.Contains(line, "tunnel ended"), strings.Contains(line, "reconnecting"):
 			if isActive() {
 				e.ready.Store(false)

@@ -379,10 +379,13 @@ func loadLastOperator() string {
 	return strings.TrimSpace(string(raw))
 }
 
-// fastOperatorKey returns the cached operator key immediately (0ms) without
-// blocking on HTTP. If the current route has not been resolved yet, it falls
-// back to the last known operator key and kicks off a background refresh.
+// fastOperatorKey returns the offline host network key immediately (0ms) on
+// Android (e.g. "cell:43211" or "wifi:192.168.1.1"), or the cached operator
+// key on desktop/router without blocking on HTTP.
 func (d *Daemon) fastOperatorKey() string {
+	if u := netstate.UnderlyingKey(); u != "" {
+		return u
+	}
 	local := netstate.RouteIdentity()
 	d.operatorCache.mu.Lock()
 	if !d.operatorCache.loaded {
@@ -405,12 +408,13 @@ func (d *Daemon) fastOperatorKey() string {
 
 // refreshOperator resolves the real operator in the background and updates
 // warpKey/warp.Default so the winning way/gateway/SNI are saved under the
-// actual operator once the tunnel comes up.
+// actual operator once the tunnel comes up. When the host provides an offline
+// network key (Android), that key stays authoritative for WARP profiles.
 func (d *Daemon) refreshOperator() {
 	ctx, cancel := context.WithTimeout(context.Background(), operatorLookup)
 	defer cancel()
 	op := d.operator(ctx)
-	if op.key == "" {
+	if op.key == "" || netstate.UnderlyingKey() != "" {
 		return
 	}
 	k := op.key
@@ -843,7 +847,7 @@ func (d *Daemon) startWarp(ctx context.Context) (string, error) {
 // (a lost tunnel, a new network) does not stay on screen. With Mozilla
 // through WARP, only a failed test is run again.
 func (d *Daemon) warpReady() {
-	if key := d.warpKey.Load(); key != nil && *key != "" && d.currentOperator().key == *key {
+	if key := d.warpKey.Load(); key != nil && *key != "" && (*key == netstate.UnderlyingKey() || d.currentOperator().key == *key) {
 		evasion.NetworkMemory().Ready(warpDir, *key, warp.Default.Way())
 	}
 	if !warpActive.Load() {

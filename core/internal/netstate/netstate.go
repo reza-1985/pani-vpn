@@ -20,6 +20,14 @@ var reported atomic.Int32
 // addresses change, and which Android does not let apps read otherwise.
 var label atomic.Pointer[string]
 
+// underlyingKind ("cellular", "wifi", "ethernet") and underlyingKey
+// ("cell:<mccmnc>", "wifi:<ipv4_gateway>") hold the host's offline network
+// identity reported by Android ConnectivityManager/TelephonyManager.
+var (
+	underlyingKind atomic.Pointer[string]
+	underlyingKey  atomic.Pointer[string]
+)
+
 // SetLabel names the network until it changes ("" forgets the name).
 func SetLabel(name string) { label.Store(&name) }
 
@@ -31,15 +39,42 @@ func Label() string {
 	return ""
 }
 
+// SetUnderlying records the host's offline network kind and key ("" clears).
+func SetUnderlying(kind, key string) {
+	kind = strings.TrimSpace(kind)
+	key = strings.TrimSpace(key)
+	underlyingKind.Store(&kind)
+	underlyingKey.Store(&key)
+}
+
+// UnderlyingKind returns the host's network kind ("cellular", "wifi", etc.).
+func UnderlyingKind() string {
+	if p := underlyingKind.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// UnderlyingKey returns the host's stable offline network key (e.g.
+// "cell:43211" or "wifi:192.168.1.1"), or "" when the host provides none.
+func UnderlyingKey() string {
+	if p := underlyingKey.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
 // Report sets the network state from the host, which knows it better: on
 // Android apps may not read the route table, so the app reports what
 // Android's connectivity service says. It forgets the network's Label: a
-// report is a change.
+// report is a change. When disconnected, it also forgets the underlying
+// network identity.
 func Report(connected bool) {
 	SetLabel("")
 	if connected {
 		reported.Store(1)
 	} else {
+		SetUnderlying("", "")
 		reported.Store(2)
 	}
 }
@@ -75,6 +110,9 @@ func Current() (name string, ok bool) { return current() }
 func RouteIdentity() string {
 	if ReportedDown() {
 		return ""
+	}
+	if key := UnderlyingKey(); key != "" {
+		return key
 	}
 	if name, ok := Current(); ok && name != "" {
 		return name

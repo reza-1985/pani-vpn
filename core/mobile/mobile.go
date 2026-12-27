@@ -234,6 +234,13 @@ func ConnectPending() bool {
 	return d != nil && d.ConnectPending()
 }
 
+// SetUnderlyingNetwork records the host's offline network identity (such as
+// "cellular"/"cell:43211" or "wifi"/"wifi:192.168.1.1") so WARP can choose
+// the right transport and recall per-network profiles in 0 ms without HTTP.
+func SetUnderlyingNetwork(kind, key string) {
+	netstate.SetUnderlying(kind, key)
+}
+
 // NetworkChanged tells the core about Android's network: connected or
 // not, after a change (Daemon.NetworkChanged). The state is kept even while
 // no core runs, for the next one.

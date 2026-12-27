@@ -37,7 +37,7 @@ const fragmentAtSNI = "AETHER_MASQUE_H2_FRAGMENT_SNI=1"
 // that cuts OpenAI's names, three of other kinds whose real tunnels were
 // held 30 s without a cut on a home line (2026-12-08 and 12-09; not yet
 // measured on Irancell): grok.com, nodejs.org, hubspot.com.
-const sniNames = "openai.com,chatgpt.com,android.chat.openai.com,www.chess.com,grok.com,nodejs.org,hubspot.com"
+const sniNames = "chatgpt.com,openai.com,android.chat.openai.com,www.chess.com,grok.com,nodejs.org,hubspot.com"
 
 // Tunnels are the ways the engine reaches the gateways, lightest first: with
 // another server name (sniNames) than the engine's own (www.cloudflare.com),
@@ -304,6 +304,8 @@ func gatewayFile(dir, key string) string {
 type gatewayHistory struct {
 	Carrier  string    `json:"carrier,omitempty"`
 	Profile  string    `json:"profile,omitempty"`
+	SNI      string    `json:"sni,omitempty"`
+	Opener   string    `json:"opener,omitempty"`
 	Gateways []gateway `json:"gateways"`
 }
 
@@ -328,7 +330,7 @@ func readHistory(dir, key string) gatewayHistory {
 		return h
 	}
 	c := parseLastConn(old)
-	h.Carrier, h.Profile = c.carrier, c.profile
+	h.Carrier, h.Profile, h.SNI, h.Opener = c.carrier, c.profile, c.sni, c.opener
 	for _, addr := range append([]string{c.peer}, c.recent...) {
 		h.add(addr, info.ModTime())
 	}
@@ -461,6 +463,12 @@ func (builtin) NetworkReady(dir, key, way string) {
 		if c.carrier != "" {
 			h.Carrier, h.Profile = c.carrier, c.profile
 		}
+		if c.sni != "" {
+			h.SNI = c.sni
+		}
+		if c.opener != "" {
+			h.Opener = c.opener
+		}
 		h.add(c.peer, clock())
 		h.tidy(clock())
 		writeHistory(dir, key, h)
@@ -488,8 +496,8 @@ func readWays(dir string) map[string]string {
 
 // lastConnection is the engine's lastConn file.
 type lastConnection struct {
-	peer, profile, carrier string
-	recent                 []string
+	peer, profile, carrier, sni, opener string
+	recent                              []string
 }
 
 // parseLastConn reads the engine's lastConn file at path (a few TOML
@@ -526,6 +534,10 @@ func parseLastConn(path string) lastConnection {
 			c.profile = unquote(value)
 		case "carrier":
 			c.carrier = unquote(value)
+		case "sni":
+			c.sni = unquote(value)
+		case "opener":
+			c.opener = unquote(value)
 		case "recent":
 			inner, ok := strings.CutPrefix(value, "[")
 			if !ok {
@@ -564,6 +576,12 @@ func writeLastConn(dir string, h gatewayHistory, addrs []string) {
 	}
 	if h.Carrier != "" {
 		fmt.Fprintf(&b, "carrier = %q\n", h.Carrier)
+	}
+	if h.SNI != "" {
+		fmt.Fprintf(&b, "sni = %q\n", h.SNI)
+	}
+	if h.Opener != "" {
+		fmt.Fprintf(&b, "opener = %q\n", h.Opener)
 	}
 	b.WriteString("recent = [\n")
 	for _, a := range addrs {

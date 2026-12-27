@@ -1,0 +1,157 @@
+package warp
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestNetworkProfilesCRUD(t *testing.T) {
+	dir := t.TempDir()
+	key := "cell:43211"
+	if _, ok := loadProfile(dir, key); ok {
+		t.Fatal("expected no profile initially")
+	}
+	want := NetworkProfile{
+		Transport: "h3",
+		Endpoint:  "162.159.198.1:1701",
+		SNI:       "chatgpt.com",
+		Opener:    "stun",
+	}
+	saveProfile(dir, key, want)
+	got, ok := loadProfile(dir, key)
+	if !ok {
+		t.Fatal("expected saved profile")
+	}
+	if got.Transport != want.Transport || got.Endpoint != want.Endpoint || got.SNI != want.SNI || got.Opener != want.Opener {
+		t.Fatalf("got %+v want %+v", got, want)
+	}
+	// Separate network key is isolated.
+	if _, ok := loadProfile(dir, "wifi:192.168.1.1"); ok {
+		t.Fatal("unexpected profile for another network")
+	}
+	deleteProfile(dir, key)
+	if _, ok := loadProfile(dir, key); ok {
+		t.Fatal("expected profile to be deleted")
+	}
+}
+
+func TestReadLastConnProfile(t *testing.T) {
+	dir := t.TempDir()
+	body := `peer = "162.159.198.1:1701"
+profile = "firewall"
+carrier = "masque-h3"
+sni = "chatgpt.com"
+opener = "stun"
+recent = [
+    "162.159.198.1:1701",
+]
+`
+	if err := os.WriteFile(filepath.Join(dir, lastConnFile), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ep, sni, opener := readLastConnProfile(dir)
+	if ep != "162.159.198.1:1701" || sni != "chatgpt.com" || opener != "stun" {
+		t.Fatalf("got ep=%q sni=%q opener=%q", ep, sni, opener)
+	}
+}
+
+func TestIsolatedWorkDirAndSyncIdentity(t *testing.T) {
+	base := t.TempDir()
+	h3, err := isolatedWorkDir(base, "h3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2, err := isolatedWorkDir(base, "h2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h3 == h2 {
+		t.Fatal("work dirs must differ")
+	}
+	// Identity registered inside h3 syncs back to baseDir.
+	if err := os.WriteFile(filepath.Join(h3, identityFile), []byte("id=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	syncIdentityBack(base, h3)
+	if !HasIdentity(base) {
+		t.Fatal("expected identity synced back to base")
+	}
+	// Subsequent isolated dir receives the identity automatically.
+	h2Again, err := isolatedWorkDir(base, "h2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !HasIdentity(h2Again) {
+		t.Fatal("expected identity copied into h2")
+	}
+	// clearLastConn removes only the isolated lastconn file.
+	if err := os.WriteFile(filepath.Join(h3, lastConnFile), []byte("peer = \"1.2.3.4:443\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	clearLastConn(h3)
+	if _, err := os.Stat(filepath.Join(h3, lastConnFile)); !os.IsNotExist(err) {
+		t.Fatal("expected stale lastconn removed")
+	}
+}
+
+func TestProfileArgsAndEnv(t *testing.T) {
+	h3Fast := profileArgs("127.0.0.1:10830", "h3", "chatgpt.com", "stun", "162.159.198.1:1701", "", "v4")
+	wantH3Fast := []string{"--masque", "--h3", "--bind", "127.0.0.1:10830", "--ip", "v4", "--masque-sni", "chatgpt.com", "--opener", "stun", "--peer", "162.159.198.1:1701", "--quick-reconnect"}
+	if !slices.Equal(h3Fast, wantH3Fast) {
+		t.Fatalf("h3Fast=%v want=%v", h3Fast, wantH3Fast)
+	}
+	h3Env := profileEnv("h3", "", Options{})
+	if slices.Contains(h3Env, "AETHER_MASQUE_MTU=1280") {
+		t.Fatalf("H3 must not force MTU=1280: %v", h3Env)
+	}
+	if !slices.Contains(h3Env, "AETHER_DISABLE_EXTENSION_PERMUTATION=1") {
+		t.Fatalf("missing Chrome fingerprint: %v", h3Env)
+	}
+
+	h2Fast := profileArgs("127.0.0.1:10830", "h2", "chatgpt.com", "", "162.159.199.2:4443", "", "v4")
+	wantH2Fast := []string{"--masque", "--h2", "--bind", "127.0.0.1:10830", "--ip", "v4", "--masque-sni", "chatgpt.com", "--peer", "162.159.199.2:4443", "--quick-reconnect"}
+	if !slices.Equal(h2Fast, wantH2Fast) {
+		t.Fatalf("h2Fast=%v want=%v", h2Fast, wantH2Fast)
+	}
+	h2Env := profileEnv("h2", "", Options{})
+	if !slices.Contains(h2Env, "AETHER_MASQUE_MTU=1280") {
+		t.Fatalf("H2 must set MTU=1280: %v", h2Env)
+	}
+
+	h3Scan := profileArgs("127.0.0.1:10830", "h3", "", "stun", "", "balanced", "v4")
+	wantH3Scan := []string{"--masque", "--h3", "--bind", "127.0.0.1:10830", "--scan", "balanced", "--ip", "v4", "--opener", "stun", "--quick-reconnect"}
+	if !slices.Equal(h3Scan, wantH3Scan) {
+		t.Fatalf("h3Scan=%v want=%v", h3Scan, wantH3Scan)
+	}
+	h2Scan := profileArgs("127.0.0.1:10830", "h2", "", "", "", "turbo", "v4")
+	wantH2Scan := []string{"--masque", "--h2", "--bind", "127.0.0.1:10830", "--scan", "turbo", "--ip", "v4", "--quick-reconnect"}
+	if !slices.Equal(h2Scan, wantH2Scan) {
+		t.Fatalf("h2Scan=%v want=%v", h2Scan, wantH2Scan)
+	}
+	// Manual MTU overrides default.
+	if env := profileEnv("h3", "", Options{MTU: 1360}); !slices.Contains(env, "AETHER_MASQUE_MTU=1360") {
+		t.Fatalf("manual MTU lost: %v", env)
+	}
+}
+
+func TestSmartScanPlanAndSNIOrder(t *testing.T) {
+	p, s, d := smartScanPlan("cellular")
+	if p != "h3" || s != "h2" || d != 5*time.Second {
+		t.Fatalf("cellular: %s/%s %s", p, s, d)
+	}
+	p, s, d = smartScanPlan("wifi")
+	if p != "h2" || s != "h3" || d != 4*time.Second {
+		t.Fatalf("wifi: %s/%s %s", p, s, d)
+	}
+	p, s, d = smartScanPlan("")
+	if p != "h2" || s != "h3" || d != 4*time.Second {
+		t.Fatalf("desktop: %s/%s %s", p, s, d)
+	}
+	snis := smartScanSNIs(t.TempDir())
+	if len(snis) == 0 || snis[0] != "chatgpt.com" {
+		t.Fatalf("expected chatgpt.com first in smartScanSNIs, got %v", snis)
+	}
+}

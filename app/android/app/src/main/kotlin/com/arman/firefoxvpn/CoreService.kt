@@ -10,6 +10,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -18,9 +19,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.telephony.TelephonyManager
 import android.util.Log
 import android.widget.Toast
 import java.io.File
+import java.net.Inet4Address
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -129,18 +132,24 @@ class CoreService : VpnService() {
         if (networkCallback != null) return
         val callback = object : ConnectivityManager.NetworkCallback() {
             private var current: Network? = null
+            private var currentKey = ""
             private var lost = false
 
             override fun onAvailable(network: Network) {
+                val connectivity = getSystemService(ConnectivityManager::class.java)
                 // This VPN's own network is no underlying one.
-                val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
+                val caps = connectivity.getNetworkCapabilities(network)
                 if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
+                val (kind, key) = describeNetwork(this@CoreService, network)
                 // A "no network" report from an earlier run of the VPN is
                 // taken back too, or the core would wait for a network.
-                val changed = (current != null && current != network) || (current == null && lost) || reportedDown
+                val keyChanged = currentKey.isNotEmpty() && key.isNotEmpty() && currentKey != key
+                val changed = (current != null && current != network) || keyChanged || (current == null && lost) || reportedDown
                 current = network
+                currentKey = key
                 lost = false
                 setUnderlyingNetworks(arrayOf(network))
+                mobile.Mobile.setUnderlyingNetwork(kind, key)
                 if (changed) {
                     mobile.Mobile.networkChanged(true)
                     reportedDown = false
@@ -151,11 +160,26 @@ class CoreService : VpnService() {
                 }
             }
 
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (network != current) return
+                val (kind, key) = describeNetwork(this@CoreService, network, linkProperties)
+                if (key.isNotEmpty() && key != currentKey) {
+                    val hadRealGateway = currentKey.isNotEmpty() && !currentKey.endsWith(":unknown")
+                    currentKey = key
+                    mobile.Mobile.setUnderlyingNetwork(kind, key)
+                    if (hadRealGateway && !key.endsWith(":unknown")) {
+                        mobile.Mobile.networkChanged(true)
+                    }
+                }
+            }
+
             override fun onLost(network: Network) {
                 if (network != current) return // another one took over already
                 current = null
+                currentKey = ""
                 lost = true
                 setUnderlyingNetworks(null)
+                mobile.Mobile.setUnderlyingNetwork("", "")
                 mobile.Mobile.networkChanged(false)
                 reportedDown = true
                 offline = true
@@ -176,10 +200,13 @@ class CoreService : VpnService() {
             networkCallback = callback
             // With no network at all the callback reports nothing: say so now.
             if (!hasNetwork(connectivity)) {
+                mobile.Mobile.setUnderlyingNetwork("", "")
                 mobile.Mobile.networkChanged(false)
                 reportedDown = true
                 offline = true
                 refreshNotification()
+            } else {
+                reportUnderlying(this@CoreService)
             }
         } catch (e: Exception) {
             Log.w(TAG, "watching the network failed", e)
@@ -692,6 +719,74 @@ class CoreService : VpnService() {
         var connected = false
             private set
 
+        /**
+         * Identifies the active non-VPN network offline in 0 ms without any
+         * extra permissions or HTTP calls:
+         * - cellular -> ("cellular", "cell:<mccmnc>")
+         * - wifi     -> ("wifi", "wifi:<ipv4_gateway>")
+         * - ethernet -> ("ethernet", "eth:<ipv4_gateway>")
+         */
+        @Suppress("DEPRECATION")
+        fun describeNetwork(
+            context: Context,
+            network: Network? = null,
+            knownLinkProps: LinkProperties? = null,
+        ): Pair<String, String> {
+            return try {
+                val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return "" to ""
+                val target = network?.takeIf {
+                    connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true
+                } ?: connectivity.activeNetwork?.takeIf {
+                    val c = connectivity.getNetworkCapabilities(it)
+                    c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                } ?: connectivity.allNetworks.firstOrNull {
+                    val c = connectivity.getNetworkCapabilities(it)
+                    c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                } ?: return "" to ""
+                val caps = connectivity.getNetworkCapabilities(target) ?: return "" to ""
+                when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> {
+                        val tm = context.getSystemService(TelephonyManager::class.java)
+                        val mccmnc = (tm?.networkOperator?.takeIf { it.isNotBlank() }
+                            ?: tm?.simOperator?.takeIf { it.isNotBlank() }
+                            ?: "").filter { it.isDigit() }
+                        val key = if (mccmnc.isNotEmpty()) "cell:$mccmnc" else "cell:unknown"
+                        "cellular" to key
+                    }
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> {
+                        val isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        val kind = if (isWifi) "wifi" else "ethernet"
+                        val prefix = if (isWifi) "wifi" else "eth"
+                        val lp = knownLinkProps ?: connectivity.getLinkProperties(target)
+                        val gw4 = lp?.routes?.firstOrNull {
+                            it.isDefaultRoute && it.gateway is Inet4Address && it.gateway?.isAnyLocalAddress == false
+                        }?.gateway?.hostAddress
+                        val gw = gw4 ?: lp?.routes?.firstOrNull {
+                            it.isDefaultRoute && it.gateway != null && it.gateway?.isAnyLocalAddress == false
+                        }?.gateway?.hostAddress
+                        val key = if (!gw.isNullOrBlank()) "$prefix:$gw" else "$prefix:unknown"
+                        kind to key
+                    }
+                    else -> "" to ""
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "describing the network failed", e)
+                "" to ""
+            }
+        }
+
+        /** Pushes the current offline network identity into the Go core. */
+        fun reportUnderlying(context: Context, network: Network? = null) {
+            try {
+                val (kind, key) = describeNetwork(context, network)
+                if (kind.isNotEmpty() || key.isNotEmpty()) {
+                    mobile.Mobile.setUnderlyingNetwork(kind, key)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "reporting underlying network failed", e)
+            }
+        }
+
         /** The core's data folder: accounts, settings, logs, the local token. */
         fun dataDir(context: Context): File = File(context.filesDir, "core")
 
@@ -710,6 +805,7 @@ class CoreService : VpnService() {
                 context.startService(intent)
             }
             startCore(context, on = true)
+            reportUnderlying(context)
             // The core owns the connection and any retries.
             mobile.Mobile.connect()
             on = true
@@ -775,6 +871,7 @@ class CoreService : VpnService() {
                 } catch (e: Exception) {
                     Log.w(TAG, "psiphon config asset unavailable", e)
                 }
+                reportUnderlying(context)
                 mobile.Mobile.start(dataDir(context).absolutePath, on)
                 CrashReport.noteDevice(context)
                 noteSettings(context)
