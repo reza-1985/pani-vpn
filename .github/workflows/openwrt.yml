@@ -16,9 +16,8 @@ permissions:
   contents: write
 
 env:
-  AETHER_TAG: arman-v2.5.0-1
+  AETHER_RELEASE: https://github.com/patterniha/Aether/releases/download/v2.5.4
   HEV_TUNNEL_VERSION: 2.21.0
-  OPENWRT_SDK_URL: https://downloads.openwrt.org/releases/25.12.5/targets/ipq40xx/chromium/openwrt-sdk-25.12.5-ipq40xx-chromium_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
 
 jobs:
   openwrt-core-fast:
@@ -60,28 +59,45 @@ jobs:
             goarch: arm
             goarm: '7'
             hev_asset: hev-socks5-tunnel-linux-arm32v7hf
-            aether_source: build
+            aether_archive: aether-linux-armv7-musl.tar.gz
+            aether_sha256: 696222e87da45cbfaf77049e2320f7a03a1ef0b50dd9ed5d4ef8c019ee526474
           - arch: arm64
             goarch: arm64
             goarm: ''
             hev_asset: hev-socks5-tunnel-linux-arm64
-            aether_source: release
-            aether_archive: aether-linux-arm64.tar.gz
+            aether_archive: aether-linux-aarch64-musl.tar.gz
+            aether_sha256: be6e8499dcf649f53120cb979efcdcb4712e859d17b037809e89b8c7d3e0215e
           - arch: x86_64
             goarch: amd64
             goarm: ''
             hev_asset: hev-socks5-tunnel-linux-x86_64
-            aether_source: release
-            aether_archive: aether-linux-x86_64.tar.gz
+            aether_archive: aether-linux-x86_64-musl.tar.gz
+            aether_sha256: b8af14794b4f11d2e50716bcdf03c1f7b7ccdeeae072b3861d8358d9beced6b8
     steps:
+      - name: Skip unselected architecture
+        id: check
+        run: |
+          want="all"
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            want="armv7"
+          fi
+          if [ "$want" = "all" ] || [ "$want" = "${{ matrix.arch }}" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v7
+        if: steps.check.outputs.run == 'true'
 
       - uses: actions/setup-go@v7
+        if: steps.check.outputs.run == 'true'
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
 
       - name: Build pani-vpn-core (${{ matrix.arch }})
+        if: steps.check.outputs.run == 'true'
         run: |
           v="$(sed -n 's/^version:[[:space:]]*\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' app/pubspec.yaml)"
           flags="-s -w -X github.com/armanlife/arman-vpn-client/core/internal/version.Current=$v"
@@ -92,55 +108,47 @@ jobs:
             go build -trimpath -ldflags "$flags" \
             -o "../dist/pani-vpn-openwrt-${{ matrix.arch }}/pani-vpn-core" ./cmd/arman-vpn-core)
           file "dist/pani-vpn-openwrt-${{ matrix.arch }}/pani-vpn-core"
+          ls -lh "dist/pani-vpn-openwrt-${{ matrix.arch }}/pani-vpn-core"
 
       - name: Download hev-socks5-tunnel (${{ matrix.arch }})
+        if: steps.check.outputs.run == 'true'
         run: |
           curl -fsSL --retry 5 \
             "https://github.com/heiher/hev-socks5-tunnel/releases/download/${HEV_TUNNEL_VERSION}/${{ matrix.hev_asset }}" \
             -o "dist/pani-vpn-openwrt-${{ matrix.arch }}/hev-socks5-tunnel"
           chmod +x "dist/pani-vpn-openwrt-${{ matrix.arch }}/hev-socks5-tunnel"
 
-      - name: Download prebuilt Aether (${{ matrix.arch }})
-        if: matrix.aether_source == 'release'
+      - name: Download prebuilt Aether v2.5.4 musl (${{ matrix.arch }})
+        if: steps.check.outputs.run == 'true'
         run: |
-          curl -fsSL --retry 5 \
-            "https://github.com/arman-org/Aether/releases/download/${AETHER_TAG}/${{ matrix.aether_archive }}" \
-            -o "$RUNNER_TEMP/aether.tar.gz"
-          tar -xzf "$RUNNER_TEMP/aether.tar.gz" -C "dist/pani-vpn-openwrt-${{ matrix.arch }}" aether
-          chmod +x "dist/pani-vpn-openwrt-${{ matrix.arch }}/aether"
-
-      - name: Install Rust and build dependencies (armv7)
-        if: matrix.aether_source == 'build'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y zstd cmake clang libclang-dev
-          rustup target add armv7-unknown-linux-musleabihf
-
-      - name: Download OpenWrt 25.12.5 ipq40xx-chromium SDK (armv7)
-        if: matrix.aether_source == 'build'
-        run: |
-          mkdir -p "$RUNNER_TEMP/openwrt-sdk"
-          curl -fsSL --retry 5 "$OPENWRT_SDK_URL" -o "$RUNNER_TEMP/sdk.tar.zst"
-          tar --zstd -C "$RUNNER_TEMP/openwrt-sdk" --strip-components=1 -xf "$RUNNER_TEMP/sdk.tar.zst"
-
-      - name: Checkout Aether (${{ env.AETHER_TAG }})
-        if: matrix.aether_source == 'build'
-        uses: actions/checkout@v7
-        with:
-          repository: arman-org/Aether
-          ref: ${{ env.AETHER_TAG }}
-          path: aether-src
-
-      - name: Build Aether (armv7)
-        if: matrix.aether_source == 'build'
-        run: |
-          sed -i 's/\r$//' scripts/openwrt/build-aether-armv7.sh
-          sh scripts/openwrt/build-aether-armv7.sh \
-            aether-src \
-            "$RUNNER_TEMP/openwrt-sdk" \
-            "dist/pani-vpn-openwrt-${{ matrix.arch }}"
+          file="$RUNNER_TEMP/${{ matrix.aether_archive }}"
+          curl -fsSL --retry 5 "${AETHER_RELEASE}/${{ matrix.aether_archive }}" -o "$file"
+          got="$(sha256sum "$file" | awk '{print $1}')"
+          if [ "$got" != "${{ matrix.aether_sha256 }}" ]; then
+            echo "${{ matrix.aether_archive }}: SHA-256 $got, pinned ${{ matrix.aether_sha256 }}" >&2
+            exit 1
+          fi
+          dst="dist/pani-vpn-openwrt-${{ matrix.arch }}"
+          python3 - "$file" "$dst" <<'EOF'
+          import os, shutil, sys, tarfile
+          src, dst = sys.argv[1], sys.argv[2]
+          found = False
+          with tarfile.open(src) as t:
+              for m in t.getmembers():
+                  if m.isfile() and os.path.basename(m.name) == "aether":
+                      with t.extractfile(m) as f, open(os.path.join(dst, "aether"), "wb") as out:
+                          shutil.copyfileobj(f, out)
+                      found = True
+                      break
+          if not found:
+              sys.exit(src + ": no aether binary found")
+          EOF
+          chmod 0755 "$dst/aether"
+          file "$dst/aether"
+          ls -lh "$dst/aether"
 
       - name: Package OpenWrt bundle
+        if: steps.check.outputs.run == 'true'
         run: |
           bundle="dist/pani-vpn-openwrt-${{ matrix.arch }}"
           mkdir -p "$bundle/luci" out
@@ -155,13 +163,14 @@ jobs:
           ls -lh "out/Pani-VPN-OpenWrt-${{ matrix.arch }}.tar.gz"
 
       - uses: actions/upload-artifact@v7
+        if: steps.check.outputs.run == 'true'
         with:
           name: Pani-VPN-OpenWrt-${{ matrix.arch }}
           path: out/Pani-VPN-OpenWrt-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
 
       - name: Publish to Releases
-        if: github.ref == 'refs/heads/main'
+        if: steps.check.outputs.run == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -170,4 +179,19 @@ jobs:
             gh release upload "v$v" out/* --clobber
           else
             gh release create "v$v" out/* --title "v$v" --generate-notes || gh release upload "v$v" out/* --clobber
+          fi
+
+      - name: Publish test OpenWrt bundle (prerelease)
+        if: steps.check.outputs.run == 'true' && startsWith(github.ref, 'refs/heads/test/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(echo "${GITHUB_REF_NAME}" | tr '/' '-')"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" out/Pani-VPN-OpenWrt-${{ matrix.arch }}.tar.gz --clobber
+          else
+            gh release create "$tag" out/Pani-VPN-OpenWrt-${{ matrix.arch }}.tar.gz \
+              --title "Test: ${GITHUB_REF_NAME}" \
+              --notes "OpenWrt ${{ matrix.arch }} test build (${GITHUB_SHA::7}). Not a stable release." \
+              --prerelease --latest=false
           fi
