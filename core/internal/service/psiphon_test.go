@@ -83,8 +83,8 @@ func TestStopPsiphonOnOffPreservesSelection(t *testing.T) {
 
 	defaultWarpOnStart.Store(false)
 	d.stopPsiphonOnOff()
-	if psiphonChosen.Load() {
-		t.Fatal("expected psiphonChosen cleared when defaultWarpOnStart is false")
+	if !psiphonChosen.Load() {
+		t.Fatal("expected psiphonChosen preserved on disconnect regardless of defaultWarpOnStart")
 	}
 }
 

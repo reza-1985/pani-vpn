@@ -12,8 +12,9 @@ import (
 )
 
 // WARP chosen as the location is for now: everything goes through WARP
-// alone, nothing is saved, and a location of Mozilla's or turning the proxy
-// off ends it. A location of Mozilla's also ends the saved WARP alone.
+// alone, nothing is saved, it stays selected across turning the proxy off,
+// and choosing a location of Mozilla's ends it. A location of Mozilla's
+// also ends the saved WARP alone.
 func TestWarpChosenAsTheLocationIsForNow(t *testing.T) {
 	d := newTestDaemon(t)
 	if err := d.SetLocation(WarpLocation); err == nil || warpChosen.Load() {
@@ -56,8 +57,8 @@ func TestWarpChosenAsTheLocationIsForNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.setOn(false)
-	if warpOnly(d.config().Network) {
-		t.Fatal("WARP chosen stays after the proxy was turned off")
+	if !warpOnly(d.config().Network) {
+		t.Fatal("WARP chosen should stay selected after the proxy was turned off")
 	}
 
 	cfg := d.config()
