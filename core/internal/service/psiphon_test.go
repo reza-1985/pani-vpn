@@ -18,6 +18,9 @@ func TestParseCloudflareTraceWarp(t *testing.T) {
 		{"warp_on", "fl=123f\nloc=IR\nwarp=on\ngateway=off\n", true},
 		{"warp_plus", "fl=123f\nloc=US\nwarp=plus\n", true},
 		{"warp_off", "fl=123f\nloc=IR\nwarp=off\n", false},
+		{"upstream_vpn_us", "fl=123f\nloc=US\nwarp=off\n", true},
+		{"upstream_vpn_de", "fl=123f\nloc=DE\nwarp=off\n", true},
+		{"unknown_loc", "fl=123f\nloc=XX\nwarp=off\n", false},
 		{"empty", "", false},
 	}
 	for _, tc := range cases {

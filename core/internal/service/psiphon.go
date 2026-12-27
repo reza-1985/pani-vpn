@@ -30,7 +30,7 @@ const PsiphonLocation = "psiphon"
 const (
 	psiphonReadyWait       = 120 * time.Second
 	psiphonDirectReadyWait = 45 * time.Second
-	upstreamWarpProbeWait  = 2 * time.Second
+	upstreamWarpProbeWait  = 3 * time.Second
 )
 
 var (
@@ -99,15 +99,21 @@ func parsePsiphonLocation(country string) (ok bool, region string) {
 }
 
 // parseCloudflareTraceWarp reports whether a Cloudflare /cdn-cgi/trace body
-// indicates traffic is already leaving through Cloudflare WARP.
+// indicates traffic is already leaving through Cloudflare WARP or another
+// VPN outside Iran, so Psiphon connects directly instead of nesting inside
+// an extra WARP layer.
 func parseCloudflareTraceWarp(body string) bool {
+	loc := ""
 	for _, line := range strings.Split(body, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "warp=on" || line == "warp=plus" {
 			return true
 		}
+		if v, ok := strings.CutPrefix(line, "loc="); ok {
+			loc = strings.ToUpper(strings.TrimSpace(v))
+		}
 	}
-	return false
+	return len(loc) == 2 && loc != "IR" && loc != "XX" && loc != "T1"
 }
 
 // detectUpstreamWarp sends a short direct request (outside the phone's own
