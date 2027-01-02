@@ -29,15 +29,16 @@ type NetworkProfile struct {
 
 // scanTactic describes one Aether process launched inside runSmartScan.
 type scanTactic struct {
-	sub         string
-	transport   string
-	opener      string
-	scan        string
-	ip          string
-	fragment    string
-	fingerprint string
-	noize       string
-	wayName     string
+	sub           string
+	transport     string
+	opener        string
+	scan          string
+	ip            string
+	fragment      string
+	fingerprint   string
+	noize         string
+	preferAndroid bool
+	wayName       string
 }
 
 const (
@@ -100,12 +101,18 @@ func loadProfile(dir, key string) (NetworkProfile, bool) {
 	if !p.Updated.IsZero() && time.Since(p.Updated) > profileMaxAge {
 		return NetworkProfile{}, false
 	}
+	if p.Transport == "h2" {
+		p.Opener = ""
+	}
 	return p, true
 }
 
 func saveProfile(dir, key string, p NetworkProfile) {
 	if dir == "" || key == "" || p.Endpoint == "" || (p.Transport != "h3" && p.Transport != "h2") {
 		return
+	}
+	if p.Transport == "h2" {
+		p.Opener = ""
 	}
 	profilesMu.Lock()
 	defer profilesMu.Unlock()
@@ -272,8 +279,13 @@ func unquoteTOML(s string) string {
 
 // smartScanSNIs returns the ordered SNI list for a fresh smart scan without
 // blocking on HTTP or TCP probes. The built-in order (chatgpt.com first) leads
-// because Aether sends ~75% of H3 probes with the first name.
+// for H3 tier 0 (PattNG); H2 and escalation tiers call smartScanSNIsFor with
+// preferAndroid=true so android.chat.openai.com leads (proven on Pishgaman).
 func smartScanSNIs(dir string) []string {
+	return smartScanSNIsFor(dir, false)
+}
+
+func smartScanSNIsFor(dir string, preferAndroid bool) []string {
 	var own []string
 	for _, w := range evasion.Tunnels() {
 		if names := wayNames(w); len(names) > 0 {
@@ -284,7 +296,11 @@ func smartScanSNIs(dir string) []string {
 	sniMu.Lock()
 	cached := readSNI(dir).Names
 	sniMu.Unlock()
-	return sniOrder("", own, cached)
+	lead := ""
+	if preferAndroid {
+		lead = "android.chat.openai.com"
+	}
+	return sniOrder(lead, own, cached)
 }
 
 // profileArgs builds PattNG-aligned Aether CLI flags for either a saved
@@ -354,22 +370,22 @@ func profileEnv(transport, sniList, fragment, fingerprint, noize string, opts Op
 }
 
 // blackoutScanPair picks the primary/secondary tactics for each retry round:
-// round 0: fast standard (h3-stun vs h2, v4, chrome)
-// round 1: blackout tier 1 (h3 quic-v2 + gfw noise vs h2 soft fragment + SNI split, chrome-120)
-// round 2: blackout tier 2 (h3 stun v4+v6 + aggressive noise vs h2 fine fragment + SNI split + v4+v6, chrome-120)
+// round 0: fast standard (h3-stun chatgpt.com vs h2 android.chat.openai.com, v4, chrome)
+// round 1: blackout tier 1 (h3 quic-v2 + gfw noise vs h2 soft fragment + SNI split, android.chat.openai.com, chrome-120)
+// round 2: blackout tier 2 (h3 stun v4+v6 + aggressive noise vs h2 fine fragment + SNI split + v4+v6, android.chat.openai.com, chrome-120)
 func blackoutScanPair(attempt int, kind string) (tier int, primary, secondary scanTactic, delay time.Duration) {
 	tier = attempt % 3
 	switch tier {
 	case 1:
-		qv2 := scanTactic{sub: "h3-qv2", transport: "h3", opener: "quic-v2", scan: "balanced", ip: "v4", fingerprint: "chrome-120", noize: "gfw", wayName: "h3-stun"}
-		frag := scanTactic{sub: "h2-frag", transport: "h2", scan: "balanced", ip: "v4", fragment: "soft", fingerprint: "chrome-120", wayName: "fragment"}
+		qv2 := scanTactic{sub: "h3-qv2", transport: "h3", opener: "quic-v2", scan: "balanced", ip: "v4", fingerprint: "chrome-120", noize: "gfw", preferAndroid: true, wayName: "h3-stun"}
+		frag := scanTactic{sub: "h2-frag", transport: "h2", scan: "balanced", ip: "v4", fragment: "soft", fingerprint: "chrome-120", preferAndroid: true, wayName: "fragment"}
 		if kind == "cellular" {
 			return tier, qv2, frag, 6 * time.Second
 		}
 		return tier, frag, qv2, 5 * time.Second
 	case 2:
-		v6 := scanTactic{sub: "h3-both", transport: "h3", opener: "stun", scan: "balanced", ip: "both", fingerprint: "chrome-120", noize: "aggressive", wayName: "h3-stun"}
-		fine := scanTactic{sub: "h2-fine", transport: "h2", scan: "balanced", ip: "both", fragment: "fine", fingerprint: "chrome-120", wayName: "fragment-fine"}
+		v6 := scanTactic{sub: "h3-both", transport: "h3", opener: "stun", scan: "balanced", ip: "both", fingerprint: "chrome-120", noize: "aggressive", preferAndroid: true, wayName: "h3-stun"}
+		fine := scanTactic{sub: "h2-fine", transport: "h2", scan: "balanced", ip: "both", fragment: "fine", fingerprint: "chrome-120", preferAndroid: true, wayName: "fragment-fine"}
 		if kind == "cellular" {
 			return tier, v6, fine, 6 * time.Second
 		}
@@ -378,13 +394,14 @@ func blackoutScanPair(attempt int, kind string) (tier int, primary, secondary sc
 		p, s, d := smartScanPlan(kind)
 		mk := func(tr string) scanTactic {
 			return scanTactic{
-				sub:         tr,
-				transport:   tr,
-				opener:      defaultOpenerForTransport(tr),
-				scan:        defaultScanForTransport(tr),
-				ip:          "v4",
-				fingerprint: "chrome",
-				wayName:     wayNameForTransport(tr),
+				sub:           tr,
+				transport:     tr,
+				opener:        defaultOpenerForTransport(tr),
+				scan:          defaultScanForTransport(tr),
+				ip:            "v4",
+				fingerprint:   "chrome",
+				preferAndroid: tr == "h2",
+				wayName:       wayNameForTransport(tr),
 			}
 		}
 		return 0, mk(p), mk(s), d

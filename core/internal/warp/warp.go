@@ -867,18 +867,11 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 	defer cancelA()
 	defer cancelB()
 
-	snis := smartScanSNIs(baseDir)
-	sniList := strings.Join(snis, ",")
-	firstSNI := ""
-	if len(snis) > 0 {
-		firstSNI = snis[0]
-	}
-
 	var (
 		winMu  sync.Mutex
 		winner = -1
 	)
-	claim := func(id int, tac scanTactic, wIdx int, wAddr, workDir, seenGW string, cancelOther context.CancelFunc) bool {
+	claim := func(id int, tac scanTactic, wIdx int, wAddr, workDir, seenGW, fallbackSNI string, cancelOther context.CancelFunc) bool {
 		winMu.Lock()
 		if winner != -1 && winner != id {
 			winMu.Unlock()
@@ -894,9 +887,11 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 				ep = seenGW
 			}
 			if sni == "" {
-				sni = firstSNI
+				sni = fallbackSNI
 			}
-			if opener == "" {
+			if tac.transport == "h2" {
+				opener = ""
+			} else if opener == "" {
 				opener = tac.opener
 			}
 			e.mu.Lock()
@@ -951,8 +946,14 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 			workDir = baseDir
 		}
 		clearLastConn(workDir)
+		tacSNIs := smartScanSNIsFor(baseDir, tac.preferAndroid)
+		tacSNIList := strings.Join(tacSNIs, ",")
+		tacFirstSNI := ""
+		if len(tacSNIs) > 0 {
+			tacFirstSNI = tacSNIs[0]
+		}
 		args := profileArgs(wAddr, tac.transport, "", tac.opener, "", tac.scan, tac.ip, tac.fragment)
-		env := profileEnv(tac.transport, sniList, tac.fragment, tac.fingerprint, tac.noize, opts)
+		env := profileEnv(tac.transport, tacSNIList, tac.fragment, tac.fingerprint, tac.noize, opts)
 		pCtx, pCancel := context.WithCancel(rCtx)
 		defer pCancel()
 		cmd := exec.CommandContext(pCtx, bin, args...)
@@ -967,10 +968,10 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 		if err := cmd.Start(); err != nil {
 			return hedgeOutcome{way: wIdx, err: fmt.Errorf("starting %s: %w", filepath.Base(bin), err)}
 		}
-		logx.Info("WARP: engine process started pid=%d tactic=%s way=%s ip=%s frag=%s fp=%s noize=%s (scan dir=%s)", cmd.Process.Pid, tac.sub, ways[wIdx].Name, tac.ip, tac.fragment, tac.fingerprint, tac.noize, tac.sub)
+		logx.Info("WARP: engine process started pid=%d tactic=%s way=%s ip=%s frag=%s fp=%s noize=%s sni0=%s (scan dir=%s)", cmd.Process.Pid, tac.sub, ways[wIdx].Name, tac.ip, tac.fragment, tac.fingerprint, tac.noize, tacFirstSNI, tac.sub)
 		var end runEnd
 		e.followProfile(out, func(seenGW string) bool {
-			if claim(id, tac, wIdx, wAddr, workDir, seenGW, cancelOther) {
+			if claim(id, tac, wIdx, wAddr, workDir, seenGW, tacFirstSNI, cancelOther) {
 				end.ready = true
 				return true
 			}

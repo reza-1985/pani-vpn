@@ -172,11 +172,11 @@ func TestProfileArgsAndEnv(t *testing.T) {
 
 func TestBlackoutScanPair(t *testing.T) {
 	tier0, p0, s0, _ := blackoutScanPair(0, "cellular")
-	if tier0 != 0 || p0.transport != "h3" || s0.transport != "h2" || p0.fingerprint != "chrome" {
+	if tier0 != 0 || p0.transport != "h3" || p0.preferAndroid || s0.transport != "h2" || !s0.preferAndroid || p0.fingerprint != "chrome" {
 		t.Fatalf("tier0=%d p=%+v s=%+v", tier0, p0, s0)
 	}
 	tier1, p1, s1, _ := blackoutScanPair(1, "cellular")
-	if tier1 != 1 || p1.opener != "quic-v2" || p1.noize != "gfw" || s1.fragment != "soft" || s1.fingerprint != "chrome-120" {
+	if tier1 != 1 || p1.opener != "quic-v2" || p1.noize != "gfw" || !p1.preferAndroid || s1.fragment != "soft" || s1.fingerprint != "chrome-120" || !s1.preferAndroid {
 		t.Fatalf("tier1=%d p=%+v s=%+v", tier1, p1, s1)
 	}
 	tier2, p2, s2, _ := blackoutScanPair(2, "wifi")
@@ -201,5 +201,24 @@ func TestSmartScanPlanAndSNIOrder(t *testing.T) {
 	snis := smartScanSNIs(t.TempDir())
 	if len(snis) == 0 || snis[0] != "chatgpt.com" {
 		t.Fatalf("expected chatgpt.com first in smartScanSNIs, got %v", snis)
+	}
+	h2SNIs := smartScanSNIsFor(t.TempDir(), true)
+	if len(h2SNIs) == 0 || h2SNIs[0] != "android.chat.openai.com" {
+		t.Fatalf("expected android.chat.openai.com first for h2/escalation, got %v", h2SNIs)
+	}
+}
+
+func TestH2ProfileStripsOpener(t *testing.T) {
+	dir := t.TempDir()
+	key := "wifi:192.168.100.1"
+	saveProfile(dir, key, NetworkProfile{
+		Transport: "h2",
+		Endpoint:  "162.159.198.186:443",
+		SNI:       "android.chat.openai.com",
+		Opener:    "stun+quic-v2",
+	})
+	got, ok := loadProfile(dir, key)
+	if !ok || got.Opener != "" {
+		t.Fatalf("expected h2 opener stripped, got %+v ok=%v", got, ok)
 	}
 }
