@@ -120,12 +120,12 @@ func TestIsolatedWorkDirAndSyncIdentity(t *testing.T) {
 }
 
 func TestProfileArgsAndEnv(t *testing.T) {
-	h3Fast := profileArgs("127.0.0.1:10830", "h3", "chatgpt.com", "stun", "162.159.198.1:1701", "", "v4")
+	h3Fast := profileArgs("127.0.0.1:10830", "h3", "chatgpt.com", "stun", "162.159.198.1:1701", "", "v4", "")
 	wantH3Fast := []string{"--masque", "--h3", "--bind", "127.0.0.1:10830", "--ip", "v4", "--masque-sni", "chatgpt.com", "--opener", "stun", "--peer", "162.159.198.1:1701", "--quick-reconnect"}
 	if !slices.Equal(h3Fast, wantH3Fast) {
 		t.Fatalf("h3Fast=%v want=%v", h3Fast, wantH3Fast)
 	}
-	h3Env := profileEnv("h3", "", Options{})
+	h3Env := profileEnv("h3", "", "", Options{})
 	if slices.Contains(h3Env, "AETHER_MASQUE_MTU=1280") {
 		t.Fatalf("H3 must not force MTU=1280: %v", h3Env)
 	}
@@ -133,29 +133,52 @@ func TestProfileArgsAndEnv(t *testing.T) {
 		t.Fatalf("missing Chrome fingerprint: %v", h3Env)
 	}
 
-	h2Fast := profileArgs("127.0.0.1:10830", "h2", "chatgpt.com", "", "162.159.199.2:4443", "", "v4")
+	h2Fast := profileArgs("127.0.0.1:10830", "h2", "chatgpt.com", "", "162.159.199.2:4443", "", "v4", "")
 	wantH2Fast := []string{"--masque", "--h2", "--bind", "127.0.0.1:10830", "--ip", "v4", "--masque-sni", "chatgpt.com", "--peer", "162.159.199.2:4443", "--quick-reconnect"}
 	if !slices.Equal(h2Fast, wantH2Fast) {
 		t.Fatalf("h2Fast=%v want=%v", h2Fast, wantH2Fast)
 	}
-	h2Env := profileEnv("h2", "", Options{})
+	h2Env := profileEnv("h2", "", "", Options{})
 	if !slices.Contains(h2Env, "AETHER_MASQUE_MTU=1280") {
 		t.Fatalf("H2 must set MTU=1280: %v", h2Env)
 	}
 
-	h3Scan := profileArgs("127.0.0.1:10830", "h3", "", "stun", "", "balanced", "v4")
+	h3Scan := profileArgs("127.0.0.1:10830", "h3", "", "stun", "", "balanced", "v4", "")
 	wantH3Scan := []string{"--masque", "--h3", "--bind", "127.0.0.1:10830", "--scan", "balanced", "--ip", "v4", "--opener", "stun", "--quick-reconnect"}
 	if !slices.Equal(h3Scan, wantH3Scan) {
 		t.Fatalf("h3Scan=%v want=%v", h3Scan, wantH3Scan)
 	}
-	h2Scan := profileArgs("127.0.0.1:10830", "h2", "", "", "", "turbo", "v4")
+	h2Scan := profileArgs("127.0.0.1:10830", "h2", "", "", "", "turbo", "v4", "")
 	wantH2Scan := []string{"--masque", "--h2", "--bind", "127.0.0.1:10830", "--scan", "turbo", "--ip", "v4", "--quick-reconnect"}
 	if !slices.Equal(h2Scan, wantH2Scan) {
 		t.Fatalf("h2Scan=%v want=%v", h2Scan, wantH2Scan)
 	}
+	h2Frag := profileArgs("127.0.0.1:10830", "h2", "", "", "", "balanced", "v4", "soft")
+	wantH2Frag := []string{"--masque", "--h2", "--bind", "127.0.0.1:10830", "--scan", "balanced", "--ip", "v4", "--fragment", "--fragment-size", "100-200", "--fragment-delay", "1-3", "--quick-reconnect"}
+	if !slices.Equal(h2Frag, wantH2Frag) {
+		t.Fatalf("h2Frag=%v want=%v", h2Frag, wantH2Frag)
+	}
+	if env := profileEnv("h2", "", "soft", Options{}); !slices.Contains(env, "AETHER_MASQUE_H2_FRAGMENT_SNI=1") {
+		t.Fatalf("fragment SNI env missing: %v", env)
+	}
 	// Manual MTU overrides default.
-	if env := profileEnv("h3", "", Options{MTU: 1360}); !slices.Contains(env, "AETHER_MASQUE_MTU=1360") {
+	if env := profileEnv("h3", "", "", Options{MTU: 1360}); !slices.Contains(env, "AETHER_MASQUE_MTU=1360") {
 		t.Fatalf("manual MTU lost: %v", env)
+	}
+}
+
+func TestBlackoutScanPair(t *testing.T) {
+	tier0, p0, s0, _ := blackoutScanPair(0, "cellular")
+	if tier0 != 0 || p0.transport != "h3" || s0.transport != "h2" {
+		t.Fatalf("tier0=%d p=%+v s=%+v", tier0, p0, s0)
+	}
+	tier1, p1, s1, _ := blackoutScanPair(1, "cellular")
+	if tier1 != 1 || p1.opener != "quic-v2" || s1.fragment != "soft" {
+		t.Fatalf("tier1=%d p=%+v s=%+v", tier1, p1, s1)
+	}
+	tier2, p2, s2, _ := blackoutScanPair(2, "wifi")
+	if tier2 != 2 || p2.fragment != "fine" || s2.ip != "both" {
+		t.Fatalf("tier2=%d p=%+v s=%+v", tier2, p2, s2)
 	}
 }
 

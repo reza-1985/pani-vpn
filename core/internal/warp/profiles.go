@@ -19,8 +19,21 @@ type NetworkProfile struct {
 	Endpoint  string    `json:"endpoint"`             // "ip:port"
 	SNI       string    `json:"sni,omitempty"`        // single winning SNI
 	Opener    string    `json:"opener,omitempty"`     // "stun", "quic-v2", "off", or ""
+	IP        string    `json:"ip,omitempty"`         // "v4" (default) or "both"
+	Fragment  string    `json:"fragment,omitempty"`   // "", "soft", or "fine"
 	FailCount int       `json:"fail_count,omitempty"` // consecutive reconnect failures
 	Updated   time.Time `json:"updated"`
+}
+
+// scanTactic describes one Aether process launched inside runSmartScan.
+type scanTactic struct {
+	sub       string
+	transport string
+	opener    string
+	scan      string
+	ip        string
+	fragment  string
+	wayName   string
 }
 
 const (
@@ -272,7 +285,7 @@ func smartScanSNIs(dir string) []string {
 
 // profileArgs builds PattNG-aligned Aether CLI flags for either a saved
 // --peer fast-reconnect (peer != "") or a fresh smart scan (peer == "").
-func profileArgs(addr, transport, sni, opener, peer, scan, ip string) []string {
+func profileArgs(addr, transport, sni, opener, peer, scan, ip, fragment string) []string {
 	if ip == "" {
 		ip = "v4"
 	}
@@ -293,6 +306,14 @@ func profileArgs(addr, transport, sni, opener, peer, scan, ip string) []string {
 	if transport == "h3" && opener != "" {
 		args = append(args, "--opener", opener)
 	}
+	if transport == "h2" {
+		switch fragment {
+		case "soft":
+			args = append(args, "--fragment", "--fragment-size", "100-200", "--fragment-delay", "1-3")
+		case "fine":
+			args = append(args, "--fragment")
+		}
+	}
 	if peer != "" {
 		args = append(args, "--peer", peer)
 	}
@@ -303,10 +324,13 @@ func profileArgs(addr, transport, sni, opener, peer, scan, ip string) []string {
 // profileEnv builds the Aether environment for one PattNG-style run.
 // HTTP/3 uses Aether's default MTU (NO AETHER_MASQUE_MTU=1280); HTTP/2 sets
 // AETHER_MASQUE_MTU=1280. Any explicit user opts override defaults.
-func profileEnv(transport, sniList string, opts Options) []string {
+func profileEnv(transport, sniList, fragment string, opts Options) []string {
 	env := []string{"AETHER_QUICK_RECONNECT=1"}
 	if transport == "h2" && opts.MTU == 0 {
 		env = append(env, "AETHER_MASQUE_MTU=1280")
+	}
+	if transport == "h2" && fragment != "" {
+		env = append(env, "AETHER_MASQUE_H2_FRAGMENT_SNI=1")
 	}
 	if sniList != "" && opts.SNI == "" {
 		env = append(env, sniEnv+"="+sniList)
@@ -316,6 +340,43 @@ func profileEnv(transport, sniList string, opts Options) []string {
 	}
 	env = append(env, opts.env()...)
 	return env
+}
+
+// blackoutScanPair picks the primary/secondary tactics for each retry round:
+// round 0: fast standard (h3-stun vs h2, v4)
+// round 1: blackout tier 1 (h3 quic-v2 vs h2 soft fragment + SNI split)
+// round 2: blackout tier 2 (h3 stun v4+v6 vs h2 fine fragment + SNI split)
+func blackoutScanPair(attempt int, kind string) (tier int, primary, secondary scanTactic, delay time.Duration) {
+	tier = attempt % 3
+	switch tier {
+	case 1:
+		qv2 := scanTactic{sub: "h3-qv2", transport: "h3", opener: "quic-v2", scan: "balanced", ip: "v4", wayName: "h3-stun"}
+		frag := scanTactic{sub: "h2-frag", transport: "h2", scan: "balanced", ip: "v4", fragment: "soft", wayName: "fragment"}
+		if kind == "cellular" {
+			return tier, qv2, frag, 6 * time.Second
+		}
+		return tier, frag, qv2, 5 * time.Second
+	case 2:
+		v6 := scanTactic{sub: "h3-both", transport: "h3", opener: "stun", scan: "balanced", ip: "both", wayName: "h3-stun"}
+		fine := scanTactic{sub: "h2-fine", transport: "h2", scan: "balanced", ip: "v4", fragment: "fine", wayName: "fragment-fine"}
+		if kind == "cellular" {
+			return tier, v6, fine, 6 * time.Second
+		}
+		return tier, fine, v6, 5 * time.Second
+	default:
+		p, s, d := smartScanPlan(kind)
+		mk := func(tr string) scanTactic {
+			return scanTactic{
+				sub:       tr,
+				transport: tr,
+				opener:    defaultOpenerForTransport(tr),
+				scan:      defaultScanForTransport(tr),
+				ip:        "v4",
+				wayName:   wayNameForTransport(tr),
+			}
+		}
+		return 0, mk(p), mk(s), d
+	}
 }
 
 // smartScanPlan chooses the primary/fallback transport order and hedge delay

@@ -750,10 +750,11 @@ func (e *Engine) superviseAuto(ctx context.Context, bin, dir, addr string, ways 
 			logx.Info("WARP: profile MISS network=%q; starting smart scan", key)
 		}
 
-		// Step 2: Smart scan with isolated H3 and H2 working directories.
-		primary, secondary, delay := smartScanPlan(kind)
-		logx.Info("WARP: smart scan kind=%s primary=%s fallback=%s after=%s network=%s", kind, primary, secondary, delay, key)
-		end, err, won := e.runSmartScan(ctx, bin, dir, addr, ways, idxOf(primary), idxOf(secondary), primary, secondary, delay, opts, markReady)
+		// Step 2: Smart scan with blackout escalation (standard -> quic-v2/frag -> v4+v6/frag-fine)
+		// inside isolated working directories so concurrent processes never corrupt lastconn.
+		tier, tA, tB, delay := blackoutScanPair(attempt, kind)
+		logx.Info("WARP: smart scan tier=%d kind=%s primary=%s fallback=%s after=%s network=%s", tier, kind, tA.sub, tB.sub, delay, key)
+		end, err, won := e.runSmartScan(ctx, bin, dir, addr, ways, tA, tB, idxOf, delay, opts, markReady)
 		e.ready.Store(false)
 		if ctx.Err() != nil {
 			return
@@ -811,8 +812,8 @@ func (e *Engine) runProfileFast(ctx context.Context, bin, baseDir, addr string, 
 	if err != nil {
 		workDir = baseDir
 	}
-	args := profileArgs(addr, prof.Transport, prof.SNI, prof.Opener, prof.Endpoint, "", "v4")
-	env := profileEnv(prof.Transport, "", opts)
+	args := profileArgs(addr, prof.Transport, prof.SNI, prof.Opener, prof.Endpoint, "", prof.IP, prof.Fragment)
+	env := profileEnv(prof.Transport, "", prof.Fragment, opts)
 	cmd := exec.CommandContext(runCtx, bin, args...)
 	cmd.Dir = workDir
 	cmd.Env = engineEnv(bin, env...)
@@ -854,10 +855,9 @@ func (e *Engine) runProfileFast(ctx context.Context, bin, baseDir, addr string, 
 	return end, err, timedOut.Load()
 }
 
-// runSmartScan races primary and secondary transports inside isolated working
-// directories (warp/h3 and warp/h2) so concurrent scans never corrupt each
-// other's aether-masque-lastconn.toml.
-func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, ways []evasion.Tunnel, primaryIdx, secondaryIdx int, primary, secondary string, delay time.Duration, opts Options, markReady func()) (runEnd, error, bool) {
+// runSmartScan races primary and secondary scan tactics inside isolated working
+// directories so concurrent scans never corrupt each other's aether-masque-lastconn.toml.
+func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, ways []evasion.Tunnel, tA, tB scanTactic, idxOf func(string) int, delay time.Duration, opts Options, markReady func()) (runEnd, error, bool) {
 	ctxA, cancelA := context.WithCancel(ctx)
 	ctxB, cancelB := context.WithCancel(ctx)
 	defer cancelA()
@@ -874,7 +874,7 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 		winMu  sync.Mutex
 		winner = -1
 	)
-	claim := func(id int, transport string, wIdx int, wAddr, workDir, seenGW string, cancelOther context.CancelFunc) bool {
+	claim := func(id int, tac scanTactic, wIdx int, wAddr, workDir, seenGW string, cancelOther context.CancelFunc) bool {
 		winMu.Lock()
 		if winner != -1 && winner != id {
 			winMu.Unlock()
@@ -893,7 +893,7 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 				sni = firstSNI
 			}
 			if opener == "" {
-				opener = defaultOpenerForTransport(transport)
+				opener = tac.opener
 			}
 			e.mu.Lock()
 			e.addr = wAddr
@@ -901,17 +901,19 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 			e.way.Store(int32(wIdx))
 			e.sni.Store(&sni)
 			e.ready.Store(true)
-			logx.Info("WARP: smart scan winner way=%s transport=%s peer=%s sni=%s opener=%s socks=%s", ways[wIdx].Name, transport, ep, sni, opener, wAddr)
+			logx.Info("WARP: smart scan winner way=%s tactic=%s transport=%s ip=%s frag=%s peer=%s sni=%s opener=%s socks=%s", ways[wIdx].Name, tac.sub, tac.transport, tac.ip, tac.fragment, ep, sni, opener, wAddr)
 			cancelOther()
 			key := e.networkKey()
 			if key != "" && ep != "" {
 				saveProfile(baseDir, key, NetworkProfile{
-					Transport: transport,
+					Transport: tac.transport,
 					Endpoint:  ep,
 					SNI:       sni,
 					Opener:    opener,
+					IP:        tac.ip,
+					Fragment:  tac.fragment,
 				})
-				logx.Info("WARP: saved profile network=%s transport=%s peer=%s sni=%s opener=%s", key, transport, ep, sni, opener)
+				logx.Info("WARP: saved profile network=%s tactic=%s transport=%s ip=%s frag=%s peer=%s sni=%s opener=%s", key, tac.sub, tac.transport, tac.ip, tac.fragment, ep, sni, opener)
 			} else {
 				logx.Warn("WARP: profile NOT saved network=%q peer=%q", key, ep)
 			}
@@ -926,16 +928,25 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 		return winner == -1 || winner == id
 	}
 
-	runOne := func(rCtx context.Context, id int, transport string, wIdx int, wAddr string, cancelOther context.CancelFunc) hedgeOutcome {
-		workDir, err := isolatedWorkDir(baseDir, transport)
+	resolveWayIdx := func(tac scanTactic) int {
+		if idx := idxOf(tac.wayName); idx >= 0 && idx < len(ways) {
+			return idx
+		}
+		if idx := idxOf(tac.transport); idx >= 0 && idx < len(ways) {
+			return idx
+		}
+		return 0
+	}
+
+	runOne := func(rCtx context.Context, id int, tac scanTactic, wAddr string, cancelOther context.CancelFunc) hedgeOutcome {
+		wIdx := resolveWayIdx(tac)
+		workDir, err := isolatedWorkDir(baseDir, tac.sub)
 		if err != nil {
 			workDir = baseDir
 		}
 		clearLastConn(workDir)
-		opener := defaultOpenerForTransport(transport)
-		scan := defaultScanForTransport(transport)
-		args := profileArgs(wAddr, transport, "", opener, "", scan, "v4")
-		env := profileEnv(transport, sniList, opts)
+		args := profileArgs(wAddr, tac.transport, "", tac.opener, "", tac.scan, tac.ip, tac.fragment)
+		env := profileEnv(tac.transport, sniList, tac.fragment, opts)
 		pCtx, pCancel := context.WithCancel(rCtx)
 		defer pCancel()
 		cmd := exec.CommandContext(pCtx, bin, args...)
@@ -950,10 +961,10 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 		if err := cmd.Start(); err != nil {
 			return hedgeOutcome{way: wIdx, err: fmt.Errorf("starting %s: %w", filepath.Base(bin), err)}
 		}
-		logx.Info("WARP: engine process started pid=%d way=%s (scan dir=%s)", cmd.Process.Pid, ways[wIdx].Name, transport)
+		logx.Info("WARP: engine process started pid=%d tactic=%s way=%s ip=%s frag=%s (scan dir=%s)", cmd.Process.Pid, tac.sub, ways[wIdx].Name, tac.ip, tac.fragment, tac.sub)
 		var end runEnd
 		e.followProfile(out, func(seenGW string) bool {
-			if claim(id, transport, wIdx, wAddr, workDir, seenGW, cancelOther) {
+			if claim(id, tac, wIdx, wAddr, workDir, seenGW, cancelOther) {
 				end.ready = true
 				return true
 			}
@@ -974,7 +985,7 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 
 	chA := make(chan hedgeOutcome, 1)
 	go func() {
-		chA <- runOne(ctxA, 0, primary, primaryIdx, addr, cancelB)
+		chA <- runOne(ctxA, 0, tA, addr, cancelB)
 	}()
 
 	timer := time.NewTimer(delay)
@@ -1018,9 +1029,9 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 		return resA.end, resA.err, resA.end.ready
 	}
 	startedB = true
-	logx.Info("WARP: way=%s still scanning after %s; racing way=%s in isolated dir", ways[primaryIdx].Name, delay, ways[secondaryIdx].Name)
+	logx.Info("WARP: tactic=%s still scanning after %s; racing tactic=%s in isolated dir", tA.sub, delay, tB.sub)
 	go func() {
-		chB <- runOne(ctxB, 1, secondary, secondaryIdx, addrB, cancelA)
+		chB <- runOne(ctxB, 1, tB, addrB, cancelA)
 	}()
 
 	var resB hedgeOutcome
