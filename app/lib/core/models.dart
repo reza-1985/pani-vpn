@@ -861,18 +861,26 @@ class BackupContents {
     : accounts = [
         for (final a in (j['accounts'] as List<Object?>? ?? const []))
           if (a is Map<String, Object?>) BackupAccount.fromJson(a),
-      ];
+      ],
+      warpFiles = _int(j['warp_files']),
+      hasWarpIdentity = _bool(j['has_warp_identity']);
 
   final List<BackupAccount> accounts;
+  final int warpFiles;
+  final bool hasWarpIdentity;
 }
 
-/// A backup file taken in (POST /api/backup/import): new accounts, and
-/// ones this device had, now signed in from the file.
+/// A backup file taken in (POST /api/backup/import): new accounts, ones
+/// this device had, and imported WARP profile files.
 class BackupImported {
   BackupImported.fromJson(Map<String, Object?> j)
     : added = _int(j['added']),
-      updated = _int(j['updated']);
+      updated = _int(j['updated']),
+      warpFiles = _int(j['warp_files']),
+      warpIdentityCopied = _int(j['warp_identity_copied']);
 
   final int added;
   final int updated;
+  final int warpFiles;
+  final int warpIdentityCopied;
 }

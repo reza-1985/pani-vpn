@@ -53,6 +53,10 @@ var backupSkipped = map[string]bool{
 // below accounts/.
 var backupAccountFile = regexp.MustCompile(`(?:^|/)accounts/(secret\.key|[A-Za-z0-9_-]{1,64}/(?:account|credentials)\.json)$`)
 
+// backupWarpFile matches safe WARP state files in a backup, at its root or
+// under one folder, and captures their path below warp/.
+var backupWarpFile = regexp.MustCompile(`(?:^|/)warp/(profiles\.json|sni\.json|ways\.json|aether-masque\.toml|gateways/[A-Za-z0-9_-]{1,80}\.json)$`)
+
 // backupInfo is backup.json.
 type backupInfo struct {
 	App      string    `json:"app"`
@@ -75,8 +79,10 @@ type backupAccount struct {
 // backupContents is what a backup holds, for the app to show before it is
 // taken in.
 type backupContents struct {
-	Info     *backupInfo     `json:"info,omitempty"`
-	Accounts []backupAccount `json:"accounts"`
+	Info            *backupInfo     `json:"info,omitempty"`
+	Accounts        []backupAccount `json:"accounts"`
+	WarpFiles       int             `json:"warp_files,omitempty"`
+	HasWarpIdentity bool            `json:"has_warp_identity,omitempty"`
 }
 
 // backupFileName is the name a backup is saved under.
@@ -160,21 +166,22 @@ func writeZipEntry(zw *zip.Writer, name string, modified time.Time, r io.Reader)
 }
 
 // openBackup reads a backup's accounts into a temporary account store (with
-// the key that decrypts their passwords) and its backup.json, if it has
-// one. close removes the temporary store. The store goes in a hidden folder
-// of dataDir, which a backup leaves out: on Android the system's temporary
-// folder is not the app's to write.
-func openBackup(dataDir string, data []byte) (store *accounts.Store, info *backupInfo, close func(), err error) {
+// the key that decrypts their passwords), its safe WARP state files into
+// warpDir, and its backup.json, if it has one. close removes the temporary
+// folder. The folder lives in a hidden directory inside dataDir (which a
+// backup leaves out): on Android the system temp folder is not writable.
+func openBackup(dataDir string, data []byte) (store *accounts.Store, warpFiles []string, warpDir string, info *backupInfo, close func(), err error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, nil, nil, errors.New("this is not a backup file (not a zip file)")
+		return nil, nil, "", nil, nil, errors.New("this is not a backup file (not a zip file)")
 	}
 	dir, err := os.MkdirTemp(dataDir, ".backup-import-")
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, "", nil, nil, err
 	}
 	close = func() { os.RemoveAll(dir) }
-	found := false
+	foundAcc := false
+	warpDir = filepath.Join(dir, "warp")
 	for _, f := range zr.File {
 		name := strings.TrimPrefix(f.Name, "./")
 		if name == backupInfoName {
@@ -184,30 +191,40 @@ func openBackup(dataDir string, data []byte) (store *accounts.Store, info *backu
 			}
 			continue
 		}
-		m := backupAccountFile.FindStringSubmatch(name)
-		if m == nil || f.FileInfo().IsDir() {
+		if f.FileInfo().IsDir() || f.UncompressedSize64 > maxBackupFile {
 			continue
 		}
-		if f.UncompressedSize64 > maxBackupFile {
+		if m := backupAccountFile.FindStringSubmatch(name); m != nil {
+			target := filepath.Join(dir, "accounts", filepath.FromSlash(m[1]))
+			if err := extractZipFile(f, target); err != nil {
+				close()
+				return nil, nil, "", nil, nil, err
+			}
+			foundAcc = true
 			continue
 		}
-		target := filepath.Join(dir, "accounts", filepath.FromSlash(m[1]))
-		if err := extractZipFile(f, target); err != nil {
+		if m := backupWarpFile.FindStringSubmatch(name); m != nil {
+			rel := m[1]
+			target := filepath.Join(warpDir, filepath.FromSlash(rel))
+			if err := extractZipFile(f, target); err != nil {
+				close()
+				return nil, nil, "", nil, nil, err
+			}
+			warpFiles = append(warpFiles, rel)
+		}
+	}
+	if !foundAcc && len(warpFiles) == 0 {
+		close()
+		return nil, nil, "", nil, nil, errors.New("there are no accounts or WARP profiles in this file")
+	}
+	if foundAcc {
+		store, err = accounts.OpenStore(dir)
+		if err != nil {
 			close()
-			return nil, nil, nil, err
+			return nil, nil, "", nil, nil, err
 		}
-		found = true
 	}
-	if !found {
-		close()
-		return nil, nil, nil, errors.New("there are no accounts in this file")
-	}
-	store, err = accounts.OpenStore(dir)
-	if err != nil {
-		close()
-		return nil, nil, nil, err
-	}
-	return store, info, close, nil
+	return store, warpFiles, warpDir, info, close, nil
 }
 
 func readZipJSON(f *zip.File, v any) error {
@@ -239,86 +256,155 @@ func extractZipFile(f *zip.File, target string) error {
 	return out.Close()
 }
 
-// inspectBackup says which accounts a backup holds.
+// inspectBackup says which accounts and WARP profile files a backup holds.
 func (d *Daemon) inspectBackup(data []byte) (backupContents, error) {
-	src, info, close, err := openBackup(d.paths.Dir, data)
+	src, warpFiles, _, info, close, err := openBackup(d.paths.Dir, data)
 	if err != nil {
 		return backupContents{}, err
 	}
 	defer close()
-	list, err := src.List()
-	if err != nil {
-		return backupContents{}, err
-	}
-	have, err := d.store.List()
-	if err != nil {
-		return backupContents{}, err
-	}
-	out := backupContents{Info: info, Accounts: []backupAccount{}}
-	for _, acc := range list {
-		if creds, err := src.Credentials(acc.ID); err != nil || creds.RefreshToken == "" {
-			continue
+	out := backupContents{Info: info, Accounts: []backupAccount{}, WarpFiles: len(warpFiles)}
+	for _, wf := range warpFiles {
+		if wf == "aether-masque.toml" {
+			out.HasWarpIdentity = true
 		}
-		exists := false
-		for _, h := range have {
-			exists = exists || (acc.Email != "" && strings.EqualFold(h.Email, acc.Email))
-		}
-		out.Accounts = append(out.Accounts, backupAccount{Email: acc.Email, HasPassword: src.HasPassword(acc.ID), Exists: exists})
 	}
-	if len(out.Accounts) == 0 {
-		return backupContents{}, errors.New("there are no accounts in this file")
+	if src != nil {
+		list, err := src.List()
+		if err != nil {
+			return backupContents{}, err
+		}
+		have, err := d.store.List()
+		if err != nil {
+			return backupContents{}, err
+		}
+		for _, acc := range list {
+			if creds, err := src.Credentials(acc.ID); err != nil || creds.RefreshToken == "" {
+				continue
+			}
+			exists := false
+			for _, h := range have {
+				exists = exists || (acc.Email != "" && strings.EqualFold(h.Email, acc.Email))
+			}
+			out.Accounts = append(out.Accounts, backupAccount{Email: acc.Email, HasPassword: src.HasPassword(acc.ID), Exists: exists})
+		}
+	}
+	if len(out.Accounts) == 0 && out.WarpFiles == 0 {
+		return backupContents{}, errors.New("there are no accounts or WARP profiles in this file")
 	}
 	return out, nil
 }
 
-// importBackup adds a backup's accounts: new ones join the rotation at
-// the end, and one this device has already (the same email) takes the
-// backup's sign-in. Each keeps its password and its device record, so it
-// shows once in the account's connected services. The settings in the
-// backup are left as they are here.
-func (d *Daemon) importBackup(data []byte) (added, updated int, err error) {
-	src, _, close, err := openBackup(d.paths.Dir, data)
+// copyBackupFile copies src to dst atomically with 0600 permissions.
+func copyBackupFile(src, dst string) error {
+	raw, err := os.ReadFile(src)
 	if err != nil {
-		return 0, 0, err
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	_, err = tmp.Write(raw)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmpName, 0o600)
+	}
+	if err == nil {
+		if rErr := os.Rename(tmpName, dst); rErr != nil {
+			_ = os.Remove(dst)
+			err = os.Rename(tmpName, dst)
+		}
+	}
+	if err != nil {
+		_ = os.Remove(tmpName)
+	}
+	return err
+}
+
+// importBackup adds a backup's accounts and safe WARP profile files
+// (profiles.json, sni.json, ways.json, gateways/*.json). aether-masque.toml
+// is copied only when this device does not already have one, avoiding two
+// simultaneously active devices sharing the same WARP identity.
+func (d *Daemon) importBackup(data []byte) (added, updated, warpCopied, warpIdentityCopied int, err error) {
+	src, warpFiles, warpDir, _, close, err := openBackup(d.paths.Dir, data)
+	if err != nil {
+		return 0, 0, 0, 0, err
 	}
 	defer close()
-	list, err := src.List()
-	if err != nil {
-		return 0, 0, err
-	}
 	now := time.Now()
-	for _, from := range list {
-		creds, err := src.Credentials(from.ID)
-		if err != nil || creds.RefreshToken == "" {
-			continue
-		}
-		acc, created, err := d.store.Add(from.Email, creds, now)
+	if src != nil {
+		list, err := src.List()
 		if err != nil {
-			return added, updated, err
+			return 0, 0, 0, 0, err
 		}
-		d.pool.Forget(acc.ID)
-		if password, err := src.Password(from.ID); err == nil {
-			if err := d.store.SetPassword(acc.ID, password); err != nil {
-				logx.Warn("saving the account password failed account=%s err=%s", logx.Email(acc.Name()), logx.Err(err))
+		for _, from := range list {
+			creds, err := src.Credentials(from.ID)
+			if err != nil || creds.RefreshToken == "" {
+				continue
+			}
+			acc, created, err := d.store.Add(from.Email, creds, now)
+			if err != nil {
+				return added, updated, warpCopied, warpIdentityCopied, err
+			}
+			d.pool.Forget(acc.ID)
+			if password, err := src.Password(from.ID); err == nil {
+				if err := d.store.SetPassword(acc.ID, password); err != nil {
+					logx.Warn("saving the account password failed account=%s err=%s", logx.Email(acc.Name()), logx.Err(err))
+				}
+			}
+			if from.DeviceID != "" {
+				if err := d.store.SaveDevice(acc.ID, from.DeviceID, from.DeviceToken); err != nil {
+					logx.Warn("saving the account's device failed account=%s err=%s", logx.Email(acc.Name()), logx.Err(err))
+				}
+			}
+			if created {
+				added++
+				logx.Info("account added from a backup account=%s id=%s", logx.Email(acc.Name()), acc.ID)
+			} else {
+				updated++
+				logx.Info("account signed in again from a backup account=%s id=%s", logx.Email(acc.Name()), acc.ID)
 			}
 		}
-		if from.DeviceID != "" {
-			if err := d.store.SaveDevice(acc.ID, from.DeviceID, from.DeviceToken); err != nil {
-				logx.Warn("saving the account's device failed account=%s err=%s", logx.Email(acc.Name()), logx.Err(err))
+	}
+	if len(warpFiles) > 0 {
+		dstWarp := filepath.Join(d.paths.Dir, "warp")
+		for _, rel := range warpFiles {
+			fromPath := filepath.Join(warpDir, filepath.FromSlash(rel))
+			toPath := filepath.Join(dstWarp, filepath.FromSlash(rel))
+			if rel == "aether-masque.toml" {
+				if info, statErr := os.Stat(toPath); statErr == nil && info.Size() > 0 {
+					continue
+				}
+				if err := copyBackupFile(fromPath, toPath); err != nil {
+					return added, updated, warpCopied, warpIdentityCopied, err
+				}
+				warpCopied++
+				warpIdentityCopied = 1
+				continue
 			}
+			if err := copyBackupFile(fromPath, toPath); err != nil {
+				return added, updated, warpCopied, warpIdentityCopied, err
+			}
+			warpCopied++
 		}
-		if created {
-			added++
-			logx.Info("account added from a backup account=%s id=%s", logx.Email(acc.Name()), acc.ID)
-		} else {
-			updated++
-			logx.Info("account signed in again from a backup account=%s id=%s", logx.Email(acc.Name()), acc.ID)
+		if warpCopied > 0 {
+			logx.Info("WARP profile files imported from backup count=%d identity_copied=%d", warpCopied, warpIdentityCopied)
 		}
 	}
-	if added+updated == 0 {
-		return 0, 0, errors.New("there are no accounts in this file")
+	if added+updated+warpCopied == 0 {
+		return 0, 0, 0, 0, errors.New("there are no accounts or WARP profiles in this file")
 	}
-	return added, updated, d.accountsChanged()
+	if added+updated > 0 {
+		err = d.accountsChanged()
+	}
+	return added, updated, warpCopied, warpIdentityCopied, err
 }
 
 // handleBackupExport sends the data folder as a zip file (writeBackup).
@@ -364,14 +450,14 @@ func (s *dashboardServer) handleBackupInspect(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, contents)
 }
 
-// handleBackupImport adds a backup's accounts (importBackup).
+// handleBackupImport adds a backup's accounts and WARP profiles (importBackup).
 func (s *dashboardServer) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 	data, ok := readBackupRequest(w, r)
 	if !ok {
 		return
 	}
-	added, updated, err := s.d.importBackup(data)
-	if err != nil && added+updated == 0 {
+	added, updated, warpCopied, warpIdentityCopied, err := s.d.importBackup(data)
+	if err != nil && added+updated+warpCopied == 0 {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -379,5 +465,10 @@ func (s *dashboardServer) handleBackupImport(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int{"added": added, "updated": updated})
+	writeJSON(w, http.StatusOK, map[string]int{
+		"added":                added,
+		"updated":              updated,
+		"warp_files":           warpCopied,
+		"warp_identity_copied": warpIdentityCopied,
+	})
 }

@@ -71,9 +71,19 @@ class BackupMenuButton extends StatelessWidget {
       await core.refresh(accountsToo: true);
     });
     if (done != null && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l.backupImported(done!.added + done!.updated))),
-      );
+      final isFa = Localizations.localeOf(context).languageCode == 'fa';
+      final accCount = done!.added + done!.updated;
+      final warpCount = done!.warpFiles;
+      final msg = switch ((accCount > 0, warpCount > 0)) {
+        (true, true) => isFa
+            ? '${l.backupImported(accCount)} + $warpCount فایل پروفایل WARP وارد شد'
+            : '${l.backupImported(accCount)} + $warpCount WARP profile files',
+        (false, true) => isFa
+            ? '$warpCount فایل پروفایل WARP وارد شد'
+            : 'Imported $warpCount WARP profile files',
+        _ => l.backupImported(accCount),
+      };
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
   }
 
@@ -152,8 +162,11 @@ class _ImportDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final isFa = Localizations.localeOf(context).languageCode == 'fa';
     return AlertDialog(
-      title: Text(l.backupImportTitle),
+      title: Text(contents.accounts.isEmpty && contents.warpFiles > 0
+          ? (isFa ? 'وارد کردن پروفایل WARP؟' : 'Import WARP profile?')
+          : l.backupImportTitle),
       content: SizedBox(
         width: 360,
         child: SingleChildScrollView(
@@ -171,6 +184,27 @@ class _ImportDialog extends StatelessWidget {
                   subtitle: a.exists
                       ? Text(
                           l.backupAccountExists,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        )
+                      : null,
+                ),
+              if (contents.warpFiles > 0)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  leading: const Icon(Icons.cloud_done_outlined),
+                  title: Text(
+                    isFa
+                        ? 'پروفایل WARP (${contents.warpFiles} فایل)'
+                        : 'WARP profile (${contents.warpFiles} files)',
+                  ),
+                  subtitle: contents.hasWarpIdentity
+                      ? Text(
+                          isFa
+                              ? 'اگر این گوشی هویت WARP داشته باشد، هویت خودش حفظ می‌شود.'
+                              : 'Existing device WARP identity is kept safe.',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),

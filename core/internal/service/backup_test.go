@@ -134,7 +134,7 @@ func TestBackupImportAddsAndUpdates(t *testing.T) {
 		}
 	}
 
-	added, updated, err := to.importBackup(buf.Bytes())
+	added, updated, _, _, err := to.importBackup(buf.Bytes())
 	if err != nil || added != 1 || updated != 1 {
 		t.Fatalf("import = %d added, %d updated, %v", added, updated, err)
 	}
@@ -212,7 +212,7 @@ func TestBackupImportZippedByHandAndRefusals(t *testing.T) {
 	if err != nil || contents.Info != nil || len(contents.Accounts) != 1 {
 		t.Fatalf("inspect = %+v, %v", contents, err)
 	}
-	if added, _, err := to.importBackup(byHand.Bytes()); err != nil || added != 1 {
+	if added, _, _, _, err := to.importBackup(byHand.Bytes()); err != nil || added != 1 {
 		t.Fatalf("import = %d, %v", added, err)
 	}
 
@@ -225,9 +225,51 @@ func TestBackupImportZippedByHandAndRefusals(t *testing.T) {
 		if _, err := to.inspectBackup(data); err == nil {
 			t.Errorf("%s: inspect accepted it", name)
 		}
-		if _, _, err := to.importBackup(data); err == nil {
+		if _, _, _, _, err := to.importBackup(data); err == nil {
 			t.Errorf("%s: import accepted it", name)
 		}
+	}
+}
+
+func TestBackupTransfersWarpFilesSafely(t *testing.T) {
+	from := newTestDaemon(t)
+	writeBackupTestFile(t, filepath.Join(from.paths.Dir, "warp", "profiles.json"), `{"profiles":{"wifi:1":{"transport":"h2","endpoint":"162.159.199.43:443"}}}`)
+	writeBackupTestFile(t, filepath.Join(from.paths.Dir, "warp", "sni.json"), `{"names":["android.chat.openai.com"]}`)
+	writeBackupTestFile(t, filepath.Join(from.paths.Dir, "warp", "ways.json"), `{"AS49100":"sni"}`)
+	writeBackupTestFile(t, filepath.Join(from.paths.Dir, "warp", "gateways", "AS49100.json"), `{"gateways":[]}`)
+	writeBackupTestFile(t, filepath.Join(from.paths.Dir, "warp", "aether-masque.toml"), "device_id = \"from-device\"\n")
+
+	var buf bytes.Buffer
+	if err := from.writeBackup(&buf); err != nil {
+		t.Fatal(err)
+	}
+
+	// Receiver with existing identity keeps its own aether-masque.toml.
+	to := newTestDaemon(t)
+	writeBackupTestFile(t, filepath.Join(to.paths.Dir, "warp", "aether-masque.toml"), "device_id = \"existing-device\"\n")
+	contents, err := to.inspectBackup(buf.Bytes())
+	if err != nil || len(contents.Accounts) != 0 || contents.WarpFiles != 5 || !contents.HasWarpIdentity {
+		t.Fatalf("inspect = %+v err=%v", contents, err)
+	}
+	added, updated, warpCopied, idCopied, err := to.importBackup(buf.Bytes())
+	if err != nil || added != 0 || updated != 0 || warpCopied != 4 || idCopied != 0 {
+		t.Fatalf("import = %d/%d warp=%d id=%d err=%v", added, updated, warpCopied, idCopied, err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(to.paths.Dir, "warp", "aether-masque.toml")); err != nil || !strings.Contains(string(raw), "existing-device") {
+		t.Fatalf("existing identity overwritten: %q err=%v", raw, err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(to.paths.Dir, "warp", "profiles.json")); err != nil || !strings.Contains(string(raw), "162.159.199.43:443") {
+		t.Fatalf("profiles.json missing: %q err=%v", raw, err)
+	}
+
+	// Receiver without identity receives aether-masque.toml too.
+	fresh := newTestDaemon(t)
+	_, _, warpCopied, idCopied, err = fresh.importBackup(buf.Bytes())
+	if err != nil || warpCopied != 5 || idCopied != 1 {
+		t.Fatalf("fresh import warp=%d id=%d err=%v", warpCopied, idCopied, err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(fresh.paths.Dir, "warp", "aether-masque.toml")); err != nil || !strings.Contains(string(raw), "from-device") {
+		t.Fatalf("identity not copied to fresh device: %q err=%v", raw, err)
 	}
 }
 

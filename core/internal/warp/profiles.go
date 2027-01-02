@@ -378,14 +378,14 @@ func blackoutScanPair(attempt int, kind string) (tier int, primary, secondary sc
 	switch tier {
 	case 1:
 		qv2 := scanTactic{sub: "h3-qv2", transport: "h3", opener: "quic-v2", scan: "balanced", ip: "v4", fingerprint: "chrome-120", noize: "gfw", preferAndroid: true, wayName: "h3-stun"}
-		frag := scanTactic{sub: "h2-frag", transport: "h2", scan: "balanced", ip: "v4", fragment: "soft", fingerprint: "chrome-120", preferAndroid: true, wayName: "fragment"}
+		frag := scanTactic{sub: "h2-frag", transport: "h2", scan: "turbo", ip: "v4", fragment: "soft", fingerprint: "chrome-120", preferAndroid: true, wayName: "fragment"}
 		if kind == "cellular" {
 			return tier, qv2, frag, 6 * time.Second
 		}
 		return tier, frag, qv2, 5 * time.Second
 	case 2:
 		v6 := scanTactic{sub: "h3-both", transport: "h3", opener: "stun", scan: "balanced", ip: "both", fingerprint: "chrome-120", noize: "aggressive", preferAndroid: true, wayName: "h3-stun"}
-		fine := scanTactic{sub: "h2-fine", transport: "h2", scan: "balanced", ip: "both", fragment: "fine", fingerprint: "chrome-120", preferAndroid: true, wayName: "fragment-fine"}
+		fine := scanTactic{sub: "h2-fine", transport: "h2", scan: "turbo", ip: "both", fragment: "fine", fingerprint: "chrome-120", preferAndroid: true, wayName: "fragment-fine"}
 		if kind == "cellular" {
 			return tier, v6, fine, 6 * time.Second
 		}
