@@ -782,8 +782,9 @@ func (e *Engine) superviseAuto(ctx context.Context, bin, dir, addr string, ways 
 			}
 			continue
 		}
-		wait := restartSteps[min(attempt, len(restartSteps)-1)]
-		logx.Warn("WARP: smart scan found no working tunnel; trying again in %s err=%s", wait, logx.Err(err))
+		scanRetrySteps := []time.Duration{2 * time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second}
+		wait := scanRetrySteps[min(attempt, len(scanRetrySteps)-1)]
+		logx.Warn("WARP: smart scan tier=%d found no working tunnel; escalating in %s err=%s", tier, wait, logx.Err(err))
 		select {
 		case <-ctx.Done():
 			return
@@ -813,7 +814,7 @@ func (e *Engine) runProfileFast(ctx context.Context, bin, baseDir, addr string, 
 		workDir = baseDir
 	}
 	args := profileArgs(addr, prof.Transport, prof.SNI, prof.Opener, prof.Endpoint, "", prof.IP, prof.Fragment)
-	env := profileEnv(prof.Transport, "", prof.Fragment, opts)
+	env := profileEnv(prof.Transport, "", prof.Fragment, prof.Fingerprint, prof.Noize, opts)
 	cmd := exec.CommandContext(runCtx, bin, args...)
 	cmd.Dir = workDir
 	cmd.Env = engineEnv(bin, env...)
@@ -847,7 +848,10 @@ func (e *Engine) runProfileFast(ctx context.Context, bin, baseDir, addr string, 
 	}, func() {
 		end.cutShort = true
 		cancel()
-	}, nil)
+	}, func() {
+		end.cutShort = true
+		cancel()
+	})
 	err = cmd.Wait()
 	if end.noGateway || end.cutShort || timedOut.Load() {
 		err = nil
@@ -901,19 +905,21 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 			e.way.Store(int32(wIdx))
 			e.sni.Store(&sni)
 			e.ready.Store(true)
-			logx.Info("WARP: smart scan winner way=%s tactic=%s transport=%s ip=%s frag=%s peer=%s sni=%s opener=%s socks=%s", ways[wIdx].Name, tac.sub, tac.transport, tac.ip, tac.fragment, ep, sni, opener, wAddr)
+			logx.Info("WARP: smart scan winner way=%s tactic=%s transport=%s ip=%s frag=%s fp=%s noize=%s peer=%s sni=%s opener=%s socks=%s", ways[wIdx].Name, tac.sub, tac.transport, tac.ip, tac.fragment, tac.fingerprint, tac.noize, ep, sni, opener, wAddr)
 			cancelOther()
 			key := e.networkKey()
 			if key != "" && ep != "" {
 				saveProfile(baseDir, key, NetworkProfile{
-					Transport: tac.transport,
-					Endpoint:  ep,
-					SNI:       sni,
-					Opener:    opener,
-					IP:        tac.ip,
-					Fragment:  tac.fragment,
+					Transport:   tac.transport,
+					Endpoint:    ep,
+					SNI:         sni,
+					Opener:      opener,
+					IP:          tac.ip,
+					Fragment:    tac.fragment,
+					Fingerprint: tac.fingerprint,
+					Noize:       tac.noize,
 				})
-				logx.Info("WARP: saved profile network=%s tactic=%s transport=%s ip=%s frag=%s peer=%s sni=%s opener=%s", key, tac.sub, tac.transport, tac.ip, tac.fragment, ep, sni, opener)
+				logx.Info("WARP: saved profile network=%s tactic=%s transport=%s ip=%s frag=%s fp=%s noize=%s peer=%s sni=%s opener=%s", key, tac.sub, tac.transport, tac.ip, tac.fragment, tac.fingerprint, tac.noize, ep, sni, opener)
 			} else {
 				logx.Warn("WARP: profile NOT saved network=%q peer=%q", key, ep)
 			}
@@ -946,7 +952,7 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 		}
 		clearLastConn(workDir)
 		args := profileArgs(wAddr, tac.transport, "", tac.opener, "", tac.scan, tac.ip, tac.fragment)
-		env := profileEnv(tac.transport, sniList, tac.fragment, opts)
+		env := profileEnv(tac.transport, sniList, tac.fragment, tac.fingerprint, tac.noize, opts)
 		pCtx, pCancel := context.WithCancel(rCtx)
 		defer pCancel()
 		cmd := exec.CommandContext(pCtx, bin, args...)
@@ -961,7 +967,7 @@ func (e *Engine) runSmartScan(ctx context.Context, bin, baseDir, addr string, wa
 		if err := cmd.Start(); err != nil {
 			return hedgeOutcome{way: wIdx, err: fmt.Errorf("starting %s: %w", filepath.Base(bin), err)}
 		}
-		logx.Info("WARP: engine process started pid=%d tactic=%s way=%s ip=%s frag=%s (scan dir=%s)", cmd.Process.Pid, tac.sub, ways[wIdx].Name, tac.ip, tac.fragment, tac.sub)
+		logx.Info("WARP: engine process started pid=%d tactic=%s way=%s ip=%s frag=%s fp=%s noize=%s (scan dir=%s)", cmd.Process.Pid, tac.sub, ways[wIdx].Name, tac.ip, tac.fragment, tac.fingerprint, tac.noize, tac.sub)
 		var end runEnd
 		e.followProfile(out, func(seenGW string) bool {
 			if claim(id, tac, wIdx, wAddr, workDir, seenGW, cancelOther) {

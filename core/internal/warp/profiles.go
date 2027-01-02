@@ -19,21 +19,25 @@ type NetworkProfile struct {
 	Endpoint  string    `json:"endpoint"`             // "ip:port"
 	SNI       string    `json:"sni,omitempty"`        // single winning SNI
 	Opener    string    `json:"opener,omitempty"`     // "stun", "quic-v2", "off", or ""
-	IP        string    `json:"ip,omitempty"`         // "v4" (default) or "both"
-	Fragment  string    `json:"fragment,omitempty"`   // "", "soft", or "fine"
-	FailCount int       `json:"fail_count,omitempty"` // consecutive reconnect failures
-	Updated   time.Time `json:"updated"`
+	IP          string    `json:"ip,omitempty"`          // "v4" (default) or "both"
+	Fragment    string    `json:"fragment,omitempty"`    // "", "soft", or "fine"
+	Fingerprint string    `json:"fingerprint,omitempty"` // "", "chrome", or "chrome-120"
+	Noize       string    `json:"noize,omitempty"`       // "", "gfw", or "aggressive" (h3 only)
+	FailCount   int       `json:"fail_count,omitempty"`  // consecutive reconnect failures
+	Updated     time.Time `json:"updated"`
 }
 
 // scanTactic describes one Aether process launched inside runSmartScan.
 type scanTactic struct {
-	sub       string
-	transport string
-	opener    string
-	scan      string
-	ip        string
-	fragment  string
-	wayName   string
+	sub         string
+	transport   string
+	opener      string
+	scan        string
+	ip          string
+	fragment    string
+	fingerprint string
+	noize       string
+	wayName     string
 }
 
 const (
@@ -324,7 +328,7 @@ func profileArgs(addr, transport, sni, opener, peer, scan, ip, fragment string) 
 // profileEnv builds the Aether environment for one PattNG-style run.
 // HTTP/3 uses Aether's default MTU (NO AETHER_MASQUE_MTU=1280); HTTP/2 sets
 // AETHER_MASQUE_MTU=1280. Any explicit user opts override defaults.
-func profileEnv(transport, sniList, fragment string, opts Options) []string {
+func profileEnv(transport, sniList, fragment, fingerprint, noize string, opts Options) []string {
 	env := []string{"AETHER_QUICK_RECONNECT=1"}
 	if transport == "h2" && opts.MTU == 0 {
 		env = append(env, "AETHER_MASQUE_MTU=1280")
@@ -332,33 +336,40 @@ func profileEnv(transport, sniList, fragment string, opts Options) []string {
 	if transport == "h2" && fragment != "" {
 		env = append(env, "AETHER_MASQUE_H2_FRAGMENT_SNI=1")
 	}
+	if transport == "h3" && noize != "" && opts.Noize == "" {
+		env = append(env, "AETHER_NOIZE="+noize)
+	}
 	if sniList != "" && opts.SNI == "" {
 		env = append(env, sniEnv+"="+sniList)
 	}
 	if opts.Fingerprint == "" {
-		env = append(env, Fingerprints["chrome"]...)
+		fp, ok := Fingerprints[fingerprint]
+		if !ok {
+			fp = Fingerprints["chrome"]
+		}
+		env = append(env, fp...)
 	}
 	env = append(env, opts.env()...)
 	return env
 }
 
 // blackoutScanPair picks the primary/secondary tactics for each retry round:
-// round 0: fast standard (h3-stun vs h2, v4)
-// round 1: blackout tier 1 (h3 quic-v2 vs h2 soft fragment + SNI split)
-// round 2: blackout tier 2 (h3 stun v4+v6 vs h2 fine fragment + SNI split)
+// round 0: fast standard (h3-stun vs h2, v4, chrome)
+// round 1: blackout tier 1 (h3 quic-v2 + gfw noise vs h2 soft fragment + SNI split, chrome-120)
+// round 2: blackout tier 2 (h3 stun v4+v6 + aggressive noise vs h2 fine fragment + SNI split + v4+v6, chrome-120)
 func blackoutScanPair(attempt int, kind string) (tier int, primary, secondary scanTactic, delay time.Duration) {
 	tier = attempt % 3
 	switch tier {
 	case 1:
-		qv2 := scanTactic{sub: "h3-qv2", transport: "h3", opener: "quic-v2", scan: "balanced", ip: "v4", wayName: "h3-stun"}
-		frag := scanTactic{sub: "h2-frag", transport: "h2", scan: "balanced", ip: "v4", fragment: "soft", wayName: "fragment"}
+		qv2 := scanTactic{sub: "h3-qv2", transport: "h3", opener: "quic-v2", scan: "balanced", ip: "v4", fingerprint: "chrome-120", noize: "gfw", wayName: "h3-stun"}
+		frag := scanTactic{sub: "h2-frag", transport: "h2", scan: "balanced", ip: "v4", fragment: "soft", fingerprint: "chrome-120", wayName: "fragment"}
 		if kind == "cellular" {
 			return tier, qv2, frag, 6 * time.Second
 		}
 		return tier, frag, qv2, 5 * time.Second
 	case 2:
-		v6 := scanTactic{sub: "h3-both", transport: "h3", opener: "stun", scan: "balanced", ip: "both", wayName: "h3-stun"}
-		fine := scanTactic{sub: "h2-fine", transport: "h2", scan: "balanced", ip: "v4", fragment: "fine", wayName: "fragment-fine"}
+		v6 := scanTactic{sub: "h3-both", transport: "h3", opener: "stun", scan: "balanced", ip: "both", fingerprint: "chrome-120", noize: "aggressive", wayName: "h3-stun"}
+		fine := scanTactic{sub: "h2-fine", transport: "h2", scan: "balanced", ip: "both", fragment: "fine", fingerprint: "chrome-120", wayName: "fragment-fine"}
 		if kind == "cellular" {
 			return tier, v6, fine, 6 * time.Second
 		}
@@ -367,12 +378,13 @@ func blackoutScanPair(attempt int, kind string) (tier int, primary, secondary sc
 		p, s, d := smartScanPlan(kind)
 		mk := func(tr string) scanTactic {
 			return scanTactic{
-				sub:       tr,
-				transport: tr,
-				opener:    defaultOpenerForTransport(tr),
-				scan:      defaultScanForTransport(tr),
-				ip:        "v4",
-				wayName:   wayNameForTransport(tr),
+				sub:         tr,
+				transport:   tr,
+				opener:      defaultOpenerForTransport(tr),
+				scan:        defaultScanForTransport(tr),
+				ip:          "v4",
+				fingerprint: "chrome",
+				wayName:     wayNameForTransport(tr),
 			}
 		}
 		return 0, mk(p), mk(s), d

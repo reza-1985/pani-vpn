@@ -125,7 +125,7 @@ func TestProfileArgsAndEnv(t *testing.T) {
 	if !slices.Equal(h3Fast, wantH3Fast) {
 		t.Fatalf("h3Fast=%v want=%v", h3Fast, wantH3Fast)
 	}
-	h3Env := profileEnv("h3", "", "", Options{})
+	h3Env := profileEnv("h3", "", "", "chrome", "", Options{})
 	if slices.Contains(h3Env, "AETHER_MASQUE_MTU=1280") {
 		t.Fatalf("H3 must not force MTU=1280: %v", h3Env)
 	}
@@ -138,7 +138,7 @@ func TestProfileArgsAndEnv(t *testing.T) {
 	if !slices.Equal(h2Fast, wantH2Fast) {
 		t.Fatalf("h2Fast=%v want=%v", h2Fast, wantH2Fast)
 	}
-	h2Env := profileEnv("h2", "", "", Options{})
+	h2Env := profileEnv("h2", "", "", "chrome", "", Options{})
 	if !slices.Contains(h2Env, "AETHER_MASQUE_MTU=1280") {
 		t.Fatalf("H2 must set MTU=1280: %v", h2Env)
 	}
@@ -158,26 +158,29 @@ func TestProfileArgsAndEnv(t *testing.T) {
 	if !slices.Equal(h2Frag, wantH2Frag) {
 		t.Fatalf("h2Frag=%v want=%v", h2Frag, wantH2Frag)
 	}
-	if env := profileEnv("h2", "", "soft", Options{}); !slices.Contains(env, "AETHER_MASQUE_H2_FRAGMENT_SNI=1") {
-		t.Fatalf("fragment SNI env missing: %v", env)
+	if env := profileEnv("h2", "", "soft", "chrome-120", "", Options{}); !slices.Contains(env, "AETHER_MASQUE_H2_FRAGMENT_SNI=1") || !slices.Contains(env, "AETHER_TLS_GROUPS=X25519:P-256:P-384") {
+		t.Fatalf("fragment SNI or chrome-120 env missing: %v", env)
+	}
+	if env := profileEnv("h3", "", "", "chrome-120", "gfw", Options{}); !slices.Contains(env, "AETHER_NOIZE=gfw") || !slices.Contains(env, "AETHER_TLS_GROUPS=X25519:P-256:P-384") {
+		t.Fatalf("h3 gfw noize or chrome-120 env missing: %v", env)
 	}
 	// Manual MTU overrides default.
-	if env := profileEnv("h3", "", "", Options{MTU: 1360}); !slices.Contains(env, "AETHER_MASQUE_MTU=1360") {
+	if env := profileEnv("h3", "", "", "", "", Options{MTU: 1360}); !slices.Contains(env, "AETHER_MASQUE_MTU=1360") {
 		t.Fatalf("manual MTU lost: %v", env)
 	}
 }
 
 func TestBlackoutScanPair(t *testing.T) {
 	tier0, p0, s0, _ := blackoutScanPair(0, "cellular")
-	if tier0 != 0 || p0.transport != "h3" || s0.transport != "h2" {
+	if tier0 != 0 || p0.transport != "h3" || s0.transport != "h2" || p0.fingerprint != "chrome" {
 		t.Fatalf("tier0=%d p=%+v s=%+v", tier0, p0, s0)
 	}
 	tier1, p1, s1, _ := blackoutScanPair(1, "cellular")
-	if tier1 != 1 || p1.opener != "quic-v2" || s1.fragment != "soft" {
+	if tier1 != 1 || p1.opener != "quic-v2" || p1.noize != "gfw" || s1.fragment != "soft" || s1.fingerprint != "chrome-120" {
 		t.Fatalf("tier1=%d p=%+v s=%+v", tier1, p1, s1)
 	}
 	tier2, p2, s2, _ := blackoutScanPair(2, "wifi")
-	if tier2 != 2 || p2.fragment != "fine" || s2.ip != "both" {
+	if tier2 != 2 || p2.fragment != "fine" || p2.ip != "both" || s2.ip != "both" || s2.noize != "aggressive" || s2.fingerprint != "chrome-120" {
 		t.Fatalf("tier2=%d p=%+v s=%+v", tier2, p2, s2)
 	}
 }
